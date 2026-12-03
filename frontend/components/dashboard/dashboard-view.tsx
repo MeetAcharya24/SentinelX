@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
+import { FirstVisitCard } from "@/components/about/first-visit-card";
 import { ActivityChart } from "@/components/dashboard/activity-chart";
 import { SystemHealth } from "@/components/dashboard/system-health";
 import GlowButton from "@/components/ui/glow-button";
@@ -121,6 +122,8 @@ export function DashboardView() {
           ))}
         </Select>
       </header>
+
+      <FirstVisitCard />
 
       <QueryView state={state} retry={retry} rows={6}>
         {(data) =>

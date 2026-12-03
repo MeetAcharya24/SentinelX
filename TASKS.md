@@ -70,7 +70,9 @@ _Phased checklist with status and acceptance criteria. Update status inline as w
 - [x] Optional items moved to the final polish pass; a keep-warm ping is deliberately not wanted (it would stop the natural reset).
 - **Acceptance:** the live demo works and its limitations (resets when idle or redeployed, synthetic data only, token is friction not security) are documented plainly. **Met 2026-11-27.** The "stranger can clone, run and understand it from the README alone" part is checked in the final polish pass below.
 
-## Final polish pass — ☐ NOT STARTED
+## Final polish pass — ◐ IN PROGRESS
+- [x] Live-site fixes (2026-12-03): wake-aware API status pill with backoff retry (cold start is not "unreachable"); functional Settings (version info, repo link, reduced-motion override); stronger background (accent glow, grid, scanline sweep, grain) still honouring reduced motion; `/about` overview plus a dismissible first-visit card. Reveal and the background verified live on every route.
+- [ ] Decision pending: the three greyed nav items (Anomaly Detection, Assets & Inventory, Reports)
 - [ ] Screenshots of the live demo (dashboard, alert triage, investigation with the AI analyst tab and threat-intel evidence) added to the README
 - [ ] Architecture diagram (Vercel frontend, Render API, SQLite, models, optional Groq, abuse.ch feeds), consistent with ARCHITECTURE.md
 - [ ] GitHub repository description and topics

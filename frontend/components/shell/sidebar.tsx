@@ -6,6 +6,7 @@ import {
   Activity,
   Bell,
   FileText,
+  Info,
   LayoutDashboard,
   type LucideIcon,
   Search,
@@ -27,6 +28,11 @@ const NAV: NavItem[] = [
   { label: "Assets & Inventory", icon: Server, note: "Not built yet" },
   { label: "Reports", icon: FileText, note: "Not built yet" },
   { label: "AI Security Analyst", icon: Sparkles, note: "In each investigation" },
+];
+
+const FOOTER_NAV: (NavItem & { href: string })[] = [
+  { label: "About", href: "/about", icon: Info },
+  { label: "Settings", href: "/settings", icon: Settings },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -109,20 +115,26 @@ export function Sidebar() {
           })}
         </nav>
       </div>
-      <div className="absolute bottom-0 left-0 hidden w-full px-4 pb-4 md:block">
-        <Link
-          href="/settings"
-          aria-current={isActive(pathname, "/settings") ? "page" : undefined}
-          className={cn(
-            ITEM,
-            "transition-colors",
-            isActive(pathname, "/settings")
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
-          )}
-        >
-          <Settings className="size-[1.0625rem]" aria-hidden /> Settings
-        </Link>
+      <div className="absolute bottom-0 left-0 hidden w-full space-y-1 px-4 pb-4 md:block">
+        {FOOTER_NAV.map(({ label, href, icon: Icon }) => {
+          const active = isActive(pathname, href);
+          return (
+            <Link
+              key={href}
+              href={href}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                ITEM,
+                "transition-colors",
+                active
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
+              )}
+            >
+              <Icon className="size-[1.0625rem]" aria-hidden /> {label}
+            </Link>
+          );
+        })}
       </div>
     </aside>
   );
