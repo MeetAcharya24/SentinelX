@@ -241,3 +241,8 @@
   .timeline-spine, .skeleton { animation: none; }
   .skeleton { background: var(--secondary); }
 }
+/* The in-app override in Settings applies the same rules as the system setting. */
+:root[data-motion="reduced"] .atmosphere-light { animation-play-state: paused; }
+:root[data-motion="reduced"] .timeline-spine,
+:root[data-motion="reduced"] .skeleton { animation: none; }
+:root[data-motion="reduced"] .skeleton { background: var(--secondary); }

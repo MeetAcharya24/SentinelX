@@ -110,13 +110,19 @@ export function Sidebar() {
         </nav>
       </div>
       <div className="absolute bottom-0 left-0 hidden w-full px-4 pb-4 md:block">
-        <span
-          aria-disabled="true"
-          title="Not built yet"
-          className={cn(ITEM, "cursor-not-allowed text-muted-foreground/60")}
+        <Link
+          href="/settings"
+          aria-current={isActive(pathname, "/settings") ? "page" : undefined}
+          className={cn(
+            ITEM,
+            "transition-colors",
+            isActive(pathname, "/settings")
+              ? "bg-primary text-primary-foreground"
+              : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
+          )}
         >
           <Settings className="size-[1.0625rem]" aria-hidden /> Settings
-        </span>
+        </Link>
       </div>
     </aside>
   );
