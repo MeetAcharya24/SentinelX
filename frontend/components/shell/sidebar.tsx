@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Activity,
   Bell,
   FileText,
   Info,
@@ -24,7 +23,6 @@ const NAV: NavItem[] = [
   { label: "Threat Alerts", href: "/alerts", icon: Bell },
   { label: "Investigations", href: "/investigations", icon: Search },
   { label: "Network Analysis", href: "/network", icon: Waypoints },
-  { label: "Anomaly Detection", icon: Activity, note: "Not built yet" },
   { label: "Assets & Inventory", icon: Server, note: "Not built yet" },
   { label: "Reports", icon: FileText, note: "Not built yet" },
   { label: "AI Security Analyst", icon: Sparkles, note: "In each investigation" },
