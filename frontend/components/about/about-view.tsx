@@ -27,6 +27,11 @@ const SECTIONS = [
     body: "What two network detectors flagged in flow data (a supervised model and an anomaly detector), and how well the supervised model scored in testing.",
   },
   {
+    href: "/assets",
+    name: "Assets & Inventory",
+    body: "Every asset or source that has raised an alert, with how many alerts it has, how many are still open and how severe they are.",
+  },
+  {
     href: "/settings",
     name: "Settings",
     body: "Version information, the source repository and a reduced-motion switch.",

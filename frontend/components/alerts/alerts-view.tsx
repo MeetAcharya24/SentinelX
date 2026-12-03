@@ -32,7 +32,7 @@ export function AlertsView() {
   const [severity, setSeverity] = useState<Severity | "">(pick(params.get("severity"), SEVERITIES));
   const [status, setStatus] = useState<AlertStatus | "">(pick(params.get("status"), STATUSES));
   const [category, setCategory] = useState<AlertCategory | "">("");
-  const [source, setSource] = useState("");
+  const [source, setSource] = useState(params.get("source") ?? "");
   const [offset, setOffset] = useState(0);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [updated, setUpdated] = useState<Record<number, Alert>>({});

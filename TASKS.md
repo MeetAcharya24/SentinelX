@@ -72,7 +72,7 @@ _Phased checklist with status and acceptance criteria. Update status inline as w
 
 ## Final polish pass — ◐ IN PROGRESS
 - [x] Live-site fixes (2026-12-03): wake-aware API status pill with backoff retry (cold start is not "unreachable"); functional Settings (version info, repo link, reduced-motion override); stronger background (accent glow, grid, scanline sweep, grain) still honouring reduced motion; `/about` overview plus a dismissible first-visit card. Reveal and the background verified live on every route. Follow-up: failed data requests auto-retry once the health check confirms the API is awake (checked live by starting the backend after the page loaded); Reveal added to the alert detail and investigation detail pages.
-- [x] Nav decision (2026-12-03): Anomaly Detection removed; Assets & Inventory built from stored alerts; Reports labelled "Coming soon" with an on-click explanation
+- [x] Nav decision (2026-12-03): Anomaly Detection removed; Assets & Inventory built from stored alerts (`/assets`, no backend change; reads the newest 200 alerts and says so when there are more); Reports labelled "Coming soon" with an on-click explanation
 - [ ] Screenshots of the live demo (dashboard, alert triage, investigation with the AI analyst tab and threat-intel evidence) added to the README
 - [ ] Architecture diagram (Vercel frontend, Render API, SQLite, models, optional Groq, abuse.ch feeds), consistent with ARCHITECTURE.md
 - [ ] GitHub repository description and topics

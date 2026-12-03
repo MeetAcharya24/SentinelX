@@ -47,6 +47,9 @@ export type Alert = {
   notes: AlertNote[];
 };
 
+/** The API caps one page of alerts at this many (backend MAX_PAGE_SIZE). */
+export const MAX_ALERTS_PER_REQUEST = 200;
+
 export type AlertPage = { total: number; limit: number; offset: number; alerts: Alert[] };
 
 export type AlertQuery = {

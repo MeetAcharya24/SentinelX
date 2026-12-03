@@ -23,7 +23,7 @@ const NAV: NavItem[] = [
   { label: "Threat Alerts", href: "/alerts", icon: Bell },
   { label: "Investigations", href: "/investigations", icon: Search },
   { label: "Network Analysis", href: "/network", icon: Waypoints },
-  { label: "Assets & Inventory", icon: Server, note: "Not built yet" },
+  { label: "Assets & Inventory", href: "/assets", icon: Server },
   { label: "Reports", icon: FileText, note: "Not built yet" },
   { label: "AI Security Analyst", icon: Sparkles, note: "In each investigation" },
 ];
