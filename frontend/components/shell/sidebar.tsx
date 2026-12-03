@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 import {
   Bell,
   FileText,
@@ -24,8 +25,8 @@ const NAV: NavItem[] = [
   { label: "Investigations", href: "/investigations", icon: Search },
   { label: "Network Analysis", href: "/network", icon: Waypoints },
   { label: "Assets & Inventory", href: "/assets", icon: Server },
-  { label: "Reports", icon: FileText, note: "Not built yet" },
-  { label: "AI Security Analyst", icon: Sparkles, note: "In each investigation" },
+  { label: "Reports", icon: FileText, note: "Coming soon — will let you export incident summaries" },
+  { label: "AI Security Analyst", icon: Sparkles, note: "Available inside each investigation, on its AI Analyst tab" },
 ];
 
 const FOOTER_NAV: (NavItem & { href: string })[] = [
@@ -66,6 +67,7 @@ const ITEM = "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium";
 
 export function Sidebar() {
   const pathname = usePathname();
+  const [openNote, setOpenNote] = useState<string | null>(null);
   return (
     <aside className="relative border-b border-sidebar-border bg-sidebar/85 backdrop-blur md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:border-b-0 md:border-r">
       <div className="p-3 md:p-4">
@@ -82,15 +84,26 @@ export function Sidebar() {
               </>
             );
             if (!href) {
+              const expanded = openNote === label;
               return (
-                <span
-                  key={label}
-                  aria-disabled="true"
-                  title={note}
-                  className={cn(ITEM, "hidden cursor-not-allowed text-muted-foreground/60 md:flex")}
-                >
-                  {body}
-                </span>
+                <div key={label} className="hidden md:block">
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    onClick={() => setOpenNote(expanded ? null : label)}
+                    className={cn(
+                      ITEM,
+                      "w-full text-left text-muted-foreground/70 transition-colors hover:bg-sidebar-accent hover:text-muted-foreground",
+                    )}
+                  >
+                    {body}
+                  </button>
+                  {expanded && (
+                    <p role="status" className="px-3 pb-1 pt-1 text-xs text-muted-foreground">
+                      {note}
+                    </p>
+                  )}
+                </div>
               );
             }
             const active = isActive(pathname, href);
