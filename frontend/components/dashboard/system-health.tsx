@@ -2,7 +2,7 @@
 
 import { Plate } from "@/components/ui/plate";
 import { ApiError } from "@/lib/api/client";
-import { getHealth } from "@/lib/api/health";
+import { useApiHealth } from "@/lib/api/use-api-health";
 import { getModelSummary } from "@/lib/api/network";
 import { useApiQuery } from "@/lib/api/use-api-query";
 import { cn } from "@/lib/utils";
@@ -30,12 +30,12 @@ function Rows({ rows }: { rows: Row[] }) {
 
 /** Reads /health and the network model endpoint; each row states what was actually checked. */
 export function SystemHealth() {
-  const health = useApiQuery(getHealth);
+  const health = useApiHealth();
   const model = useApiQuery(getModelSummary);
 
   const rows: Row[] = [];
-  if (health.state.status === "success") {
-    const h = health.state.data;
+  if (health.status === "online") {
+    const h = health.data;
     rows.push(
       { label: "API", value: `Online, v${h.version}`, ok: true },
       { label: "AI analyst", value: h.analyst.mode === "llm" ? `Hosted (${h.analyst.provider})` : "Built-in explanations", ok: true },
@@ -44,15 +44,19 @@ export function SystemHealth() {
   }
   if (model.state.status === "success") {
     rows.push({ label: "Network detector", value: `${model.state.data.model.name}, trained`, ok: true });
-  } else if (model.state.status === "error") {
+  } else if (model.state.status === "error" && health.status === "online") {
     const missing = model.state.error instanceof ApiError && model.state.error.code === "model_unavailable";
     rows.push({ label: "Network detector", value: missing ? "Not trained" : "Could not check", ok: false });
   }
 
   return (
     <Plate title="System health" id="health">
-      {health.state.status === "error" ? (
-        <p role="alert" className="text-sm">{health.state.error.message}</p>
+      {health.status === "error" ? (
+        <p role="alert" className="text-sm">{health.error.message}</p>
+      ) : health.status === "waking" ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Waking up the demo API — free-tier hosting pauses when idle, this can take up to a minute.
+        </p>
       ) : rows.length === 0 ? (
         <p role="status" className="text-sm text-muted-foreground">Checking…</p>
       ) : (
