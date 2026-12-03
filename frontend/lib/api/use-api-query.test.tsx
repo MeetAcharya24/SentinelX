@@ -1,6 +1,8 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { setApiAwake } from "@/lib/api/api-awake";
+import { ApiError } from "@/lib/api/client";
 import { useApiQuery } from "@/lib/api/use-api-query";
 
 type Fetcher = (signal: AbortSignal) => Promise<string>;
@@ -45,5 +47,55 @@ describe("useApiQuery", () => {
     unmount();
 
     expect(signal.aborted).toBe(true);
+  });
+});
+
+describe("useApiQuery cold-start recovery", () => {
+  afterEach(() => setApiAwake(false));
+
+  it("re-fires a network failure once the API is confirmed awake", async () => {
+    setApiAwake(false);
+    const fetcher = vi
+      .fn<Fetcher>()
+      .mockRejectedValueOnce(new ApiError("network_error", "down"))
+      .mockResolvedValue("data");
+
+    const { result } = renderHook(() => useApiQuery(fetcher));
+    await act(async () => {});
+    expect(result.current.state.status).toBe("error");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await act(async () => setApiAwake(true));
+    await act(async () => {});
+
+    expect(result.current.state).toEqual({ status: "success", data: "data" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not auto-retry a real API error", async () => {
+    setApiAwake(false);
+    const fetcher = vi.fn<Fetcher>().mockRejectedValue(new ApiError("not_found", "nope", 404));
+
+    const { result } = renderHook(() => useApiQuery(fetcher));
+    await act(async () => {});
+    await act(async () => setApiAwake(true));
+    await act(async () => {});
+
+    expect(result.current.state.status).toBe("error");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops after a bounded number of retries when the API reports awake but keeps failing", async () => {
+    vi.useFakeTimers();
+    setApiAwake(true);
+    const fetcher = vi.fn<Fetcher>().mockRejectedValue(new ApiError("network_error", "down"));
+
+    renderHook(() => useApiQuery(fetcher));
+    for (let step = 0; step < 6; step++) {
+      await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    }
+    vi.useRealTimers();
+
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
 });

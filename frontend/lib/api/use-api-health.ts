@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { isWakeError, setApiAwake } from "@/lib/api/api-awake";
 import { type ApiError, toApiError } from "@/lib/api/client";
 import { getHealth, type HealthStatus } from "@/lib/api/health";
 
@@ -19,15 +20,6 @@ export function nextDelay(attempt: number): number {
   return Math.min(BASE_DELAY_MS * 2 ** attempt, MAX_DELAY_MS);
 }
 
-/**
- * A free-tier API that has been idle can take about a minute to wake. Network-level
- * failures and non-envelope responses (the host's own 502/503 page) mean "not up yet",
- * so they are retried with backoff and never reported as a failure.
- */
-function isStillWaking(error: ApiError): boolean {
-  return error.code === "network_error" || error.code === "invalid_response";
-}
-
 export function useApiHealth(
   fetcher: (signal: AbortSignal) => Promise<HealthStatus> = getHealth,
 ): ApiHealthState {
@@ -40,15 +32,18 @@ export function useApiHealth(
     const check = (attempt: number) => {
       fetcher(controller.signal).then(
         (data) => {
-          if (!controller.signal.aborted) setState({ status: "online", data });
+          if (controller.signal.aborted) return;
+          setApiAwake(true);
+          setState({ status: "online", data });
         },
         (raw: unknown) => {
           if (controller.signal.aborted) return;
           const error = toApiError(raw);
-          if (!isStillWaking(error)) {
+          if (!isWakeError(error)) {
             setState({ status: "error", error });
             return;
           }
+          setApiAwake(false);
           setState({ status: "waking" });
           timer = setTimeout(() => check(attempt + 1), nextDelay(attempt));
         },
