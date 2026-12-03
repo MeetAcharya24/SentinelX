@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { EvidenceList, Facts, Timeline } from "@/components/alerts/alert-parts";
 import { StatusActions } from "@/components/alerts/status-actions";
+import Reveal from "@/components/ui/reveal";
 import GlowButton from "@/components/ui/glow-button";
 import { SeverityTag } from "@/components/ui/severity-tag";
 import { StatusTag } from "@/components/ui/status-tag";
@@ -22,7 +23,7 @@ export function AlertDetail({ alert, onUpdated }: { alert: Alert; onUpdated: (al
   const [tab, setTab] = useState<TabId>("overview");
   return (
     <div className="space-y-4">
-      <div>
+      <Reveal key={alert.id} duration={350}>
         <h2 className="text-lg font-semibold leading-snug">{alert.title}</h2>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <span className="font-mono text-xs text-muted-foreground">{alertRef(alert.id)}</span>
@@ -34,13 +35,15 @@ export function AlertDetail({ alert, onUpdated }: { alert: Alert; onUpdated: (al
             </span>
           )}
         </div>
-      </div>
+      </Reveal>
 
       <Tabs tabs={[...TABS]} active={tab} onChange={setTab} label="Alert details" idPrefix="alert" />
       <TabPanel idPrefix="alert" id={tab}>
-        {tab === "overview" && <Facts alert={alert} />}
-        {tab === "evidence" && <EvidenceList evidence={alert.evidence} />}
-        {tab === "timeline" && <Timeline alert={alert} />}
+        <Reveal key={`${alert.id}-${tab}`} duration={350}>
+          {tab === "overview" && <Facts alert={alert} />}
+          {tab === "evidence" && <EvidenceList evidence={alert.evidence} />}
+          {tab === "timeline" && <Timeline alert={alert} />}
+        </Reveal>
       </TabPanel>
 
       <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">

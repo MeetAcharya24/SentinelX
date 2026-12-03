@@ -89,6 +89,7 @@ export function InvestigationView({ id }: { id: number }) {
   const alert = override && override.id === id ? override : state.data;
   return (
     <div className="space-y-4">
+      <Reveal direction="down" duration={400}>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-3">
@@ -103,17 +104,22 @@ export function InvestigationView({ id }: { id: number }) {
         </div>
         <StatusActions alert={alert} onUpdated={setOverride} />
       </header>
+      </Reveal>
 
       <Tabs tabs={[...TABS]} active={tab} onChange={setTab} label="Investigation sections" idPrefix="inv" />
       <TabPanel idPrefix="inv" id={tab}>
         {tab === "overview" && <Overview alert={alert} />}
-        {tab === "analyst" && (
-          <Plate title="AI Security Analyst"><AnalystPanel alertId={alert.id} /></Plate>
+        {tab !== "overview" && (
+          <Reveal key={tab} duration={400}>
+            {tab === "analyst" && (
+              <Plate title="AI Security Analyst"><AnalystPanel alertId={alert.id} /></Plate>
+            )}
+            {tab === "evidence" && <Plate title="Evidence"><EvidenceList evidence={alert.evidence} /></Plate>}
+            {tab === "timeline" && <Plate title="Incident timeline"><Timeline alert={alert} /></Plate>}
+            {tab === "assets" && <Plate title="Affected assets"><Assets alert={alert} /></Plate>}
+            {tab === "notes" && <Plate title="Notes"><NotesPanel alert={alert} onUpdated={setOverride} /></Plate>}
+          </Reveal>
         )}
-        {tab === "evidence" && <Plate title="Evidence"><EvidenceList evidence={alert.evidence} /></Plate>}
-        {tab === "timeline" && <Plate title="Incident timeline"><Timeline alert={alert} /></Plate>}
-        {tab === "assets" && <Plate title="Affected assets"><Assets alert={alert} /></Plate>}
-        {tab === "notes" && <Plate title="Notes"><NotesPanel alert={alert} onUpdated={setOverride} /></Plate>}
       </TabPanel>
     </div>
   );
