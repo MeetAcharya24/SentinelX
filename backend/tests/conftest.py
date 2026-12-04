@@ -1,6 +1,7 @@
 import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +14,9 @@ from fastapi.testclient import TestClient
 from psycopg.pq import TransactionStatus
 from psycopg.rows import DictRow, dict_row
 
+from app.auth.passwords import hash_password
+from app.auth.store import User, UserStore
+from app.auth.tokens import COOKIE_NAME, issue_token
 from app.core import db
 from app.core.config import REPO_ROOT, Settings
 from app.core.db import close_all_pools, get_pool
@@ -56,11 +60,12 @@ def _test_database_url() -> str:
 
 
 TEST_DATABASE_URL = _test_database_url()
+TEST_JWT_SECRET = "test-only-secret-" + "x" * 32
 
 
 @pytest.fixture
 def make_settings() -> Callable[..., Settings]:
-    """Builds settings isolated from any local `.env` file and from an ambient write token."""
+    """Builds settings isolated from any local `.env` file and from ambient secrets."""
 
     def _make(**overrides: object) -> Settings:
         return Settings(
@@ -68,12 +73,39 @@ def make_settings() -> Callable[..., Settings]:
             **{
                 "app_env": "test",
                 "database_url": TEST_DATABASE_URL,
-                "demo_write_token": None,
+                "jwt_secret": TEST_JWT_SECRET,
+                # The cheapest bcrypt cost keeps signup and login tests fast; the real
+                # default (12) is covered by a test of its own.
+                "bcrypt_rounds": 4,
+                # Off unless a test is about the cap, so uploads in other tests never trip it.
+                "uploads_per_user_per_hour": 0,
                 **overrides,
             },
         )
 
     return _make
+
+
+TEST_PASSWORD = "correct horse battery"
+TEST_EMAIL = "analyst@example.com"
+
+
+def log_in(client: TestClient, settings: Settings, email: str = TEST_EMAIL) -> User:
+    """Gives the client a valid session cookie for `email`, creating the account if needed.
+
+    Builds the session directly (no signup request), so it costs no rate-limit tokens and
+    can be repeated for the same account within one test.
+    """
+    store = UserStore(get_pool(settings.database_url))
+    found = store.credentials(email)
+    user = (
+        found[0]
+        if found is not None
+        else store.create(email, hash_password(TEST_PASSWORD, settings.bcrypt_rounds))
+    )
+    token = issue_token(user.id, settings.jwt_secret.get_secret_value(), timedelta(days=1))
+    client.cookies.set(COOKIE_NAME, token)
+    return user
 
 
 class _SavepointPool:

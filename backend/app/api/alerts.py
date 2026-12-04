@@ -14,11 +14,12 @@ from app.api.logs import log_format_of
 from app.api.network import ScoreRequest
 from app.api.network import served_model as served_network_model
 from app.api.phishing import served_model as served_phishing_model
+from app.auth.dependencies import current_user_optional, require_uploader, require_user
+from app.auth.store import User
 from app.core.config import Settings, get_settings
 from app.core.db import get_pool
 from app.core.errors import AppError
 from app.core.responses import Envelope, ok
-from app.core.writeguard import require_write_token
 from app.detection.alerts import AlertCandidate, AlertCategory, AlertSeverity, Evidence
 from app.detection.pipeline import alerts_from_email, alerts_from_flows, alerts_from_log
 from app.detection.watchlist import load_watchlist
@@ -36,6 +37,8 @@ from app.storage.alerts import (
     AlertFilter,
     AlertStore,
     StoredAlert,
+    StoredNote,
+    StoredStatusChange,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["alerts"])
@@ -64,6 +67,15 @@ class NoteOut(BaseModel):
     id: int
     created_at: datetime
     text: str
+    # Who wrote it: the account's email for a signed-in viewer, "a signed-in user" for a
+    # public visitor (emails are not published), None for notes older than accounts.
+    author: str | None = None
+
+
+class StatusChangeOut(BaseModel):
+    status: str
+    changed_at: datetime
+    changed_by: str | None = None
 
 
 class AlertOut(BaseModel):
@@ -79,8 +91,12 @@ class AlertOut(BaseModel):
     evidence: list[EvidenceOut]
     status: str
     demo: bool
-    # Analyst notes, oldest first. There is no author field until accounts exist.
+    # Who uploaded the input behind this alert; None for the startup-seeded demo data.
+    created_by: str | None = None
+    # Analyst notes, oldest first.
     notes: list[NoteOut]
+    # Every status the alert has had, oldest first, including the opening `open`.
+    status_history: list[StatusChangeOut] = []
 
 
 class AnalysisResult(BaseModel):
@@ -128,10 +144,51 @@ def _evidence_out(item: Evidence) -> EvidenceOut:
     )
 
 
-def _alert_out(alert: StoredAlert) -> AlertOut:
-    fields = asdict(alert)
-    fields["evidence"] = [_evidence_out(item) for item in alert.evidence]
-    return AlertOut(**fields)
+PUBLIC_AUTHOR = "a signed-in user"
+
+
+def _author(email: str | None, user_id: int | None, *, signed_in: bool) -> str | None:
+    """Names an actor for a signed-in viewer; public visitors get a generic label."""
+    if user_id is None:
+        return None
+    return email if signed_in and email else PUBLIC_AUTHOR
+
+
+def _note_out(note: StoredNote, *, signed_in: bool) -> NoteOut:
+    return NoteOut(
+        id=note.id,
+        created_at=note.created_at,
+        text=note.text,
+        author=_author(note.author_email, note.author_user_id, signed_in=signed_in),
+    )
+
+
+def _change_out(change: StoredStatusChange, *, signed_in: bool) -> StatusChangeOut:
+    return StatusChangeOut(
+        status=change.status,
+        changed_at=change.changed_at,
+        changed_by=_author(change.changed_by_email, change.changed_by_user_id, signed_in=signed_in),
+    )
+
+
+def _alert_out(alert: StoredAlert, *, signed_in: bool) -> AlertOut:
+    return AlertOut(
+        id=alert.id,
+        created_at=alert.created_at,
+        occurred_at=alert.occurred_at,
+        severity=alert.severity,
+        confidence=alert.confidence,
+        category=alert.category,
+        source=alert.source,
+        asset=alert.asset,
+        title=alert.title,
+        evidence=[_evidence_out(item) for item in alert.evidence],
+        status=alert.status,
+        demo=alert.demo,
+        created_by=_author(alert.created_by_email, alert.created_by_user_id, signed_in=signed_in),
+        notes=[_note_out(note, signed_in=signed_in) for note in alert.notes],
+        status_history=[_change_out(c, signed_in=signed_in) for c in alert.status_history],
+    )
 
 
 def alert_store(request: Request, settings: Settings) -> AlertStore:
@@ -178,20 +235,24 @@ def _store_alerts(
     candidates: list[AlertCandidate],
     demo: bool,
     analyzed: int,
+    user: User,
 ) -> AnalysisResult:
-    outcome = alert_store(request, settings).ingest(candidates, demo=demo)
+    outcome = alert_store(request, settings).ingest(
+        candidates, demo=demo, created_by_user_id=user.id
+    )
     return AnalysisResult(
         analyzed=analyzed,
-        alerts=[_alert_out(alert) for alert in outcome.alerts],
+        alerts=[_alert_out(alert, signed_in=True) for alert in outcome.alerts],
         duplicates=outcome.duplicates,
     )
 
 
-@router.post("/analyze/network", dependencies=[Depends(require_write_token)])
+@router.post("/analyze/network")
 def analyze_network(
     body: ScoreRequest,
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
+    user: Annotated[User, Depends(require_uploader)],
     demo: DemoFlag = False,
 ) -> Envelope[AnalysisResult]:
     """Scores flows with both network models and stores an alert for each flagged flow."""
@@ -199,12 +260,11 @@ def analyze_network(
     anomaly = _anomaly_model(request, settings).pipeline
     features = pd.DataFrame([flow.model_dump() for flow in body.flows])[list(FEATURE_COLUMNS)]
     candidates = alerts_from_flows(features, forest, anomaly)
-    return ok(_store_alerts(request, settings, candidates, demo, len(body.flows)))
+    return ok(_store_alerts(request, settings, candidates, demo, len(body.flows), user))
 
 
 @router.post(
     "/analyze/logs",
-    dependencies=[Depends(require_write_token)],
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -218,6 +278,7 @@ def analyze_network(
 async def analyze_log(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
+    user: Annotated[User, Depends(require_uploader)],
     demo: DemoFlag = False,
 ) -> Envelope[AnalysisResult]:
     """Validates a log file, applies the rule checks and stores the alerts."""
@@ -233,14 +294,13 @@ async def analyze_log(
     watchlist = load_watchlist(settings.blocklist_path)
     candidates = await run_in_threadpool(alerts_from_log, parsed, watchlist, _intel(settings))
     result = await run_in_threadpool(
-        _store_alerts, request, settings, candidates, demo, len(parsed.events)
+        _store_alerts, request, settings, candidates, demo, len(parsed.events), user
     )
     return ok(result)
 
 
 @router.post(
     "/analyze/phishing",
-    dependencies=[Depends(require_write_token)],
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -251,6 +311,7 @@ async def analyze_log(
 async def analyze_email(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
+    user: Annotated[User, Depends(require_uploader)],
     demo: DemoFlag = False,
 ) -> Envelope[AnalysisResult]:
     """Classifies one email and stores an alert when it looks like phishing."""
@@ -270,7 +331,7 @@ async def analyze_email(
     candidates = await run_in_threadpool(
         alerts_from_email, parsed, classifier.pipeline, watchlist, _intel(settings)
     )
-    result = await run_in_threadpool(_store_alerts, request, settings, candidates, demo, 1)
+    result = await run_in_threadpool(_store_alerts, request, settings, candidates, demo, 1, user)
     return ok(result)
 
 
@@ -278,6 +339,7 @@ async def analyze_email(
 def list_alerts(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
+    viewer: Annotated[User | None, Depends(current_user_optional)],
     severity: Annotated[list[AlertSeverity] | None, Query()] = None,
     category: Annotated[list[AlertCategory] | None, Query()] = None,
     status: Annotated[list[AlertStatus] | None, Query()] = None,
@@ -310,37 +372,48 @@ def list_alerts(
     )
     alerts, total = alert_store(request, settings).query(criteria)
     return ok(
-        AlertPage(total=total, limit=limit, offset=offset, alerts=[_alert_out(a) for a in alerts])
+        AlertPage(
+            total=total,
+            limit=limit,
+            offset=offset,
+            alerts=[_alert_out(a, signed_in=viewer is not None) for a in alerts],
+        )
     )
 
 
 @router.get("/alerts/{alert_id}")
 def get_alert(
-    alert_id: int, request: Request, settings: Annotated[Settings, Depends(get_settings)]
+    alert_id: int,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    viewer: Annotated[User | None, Depends(current_user_optional)],
 ) -> Envelope[AlertOut]:
     alert = alert_store(request, settings).get(alert_id)
     if alert is None:
         raise AppError("alert_not_found", "No alert with that id.", status_code=404)
-    return ok(_alert_out(alert))
+    return ok(_alert_out(alert, signed_in=viewer is not None))
 
 
-@router.patch("/alerts/{alert_id}", dependencies=[Depends(require_write_token)])
+@router.patch("/alerts/{alert_id}")
 def update_alert(
     alert_id: int,
     body: AlertUpdate,
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
+    user: Annotated[User, Depends(require_user)],
 ) -> Envelope[AlertOut]:
     """Sets an alert's status and/or appends a timestamped note, in one step.
 
     Any status may follow any other, so a mistaken change can be reversed. Notes are
-    append-only and carry no author yet. The response is the full updated alert,
-    including every note so far.
+    append-only, and each note and status change records the logged-in user who made it.
+    The response is the full updated alert, including every note so far.
     """
-    alert = alert_store(request, settings).update(alert_id, status=body.status, note=body.note)
+    alert = alert_store(request, settings).update(
+        alert_id, status=body.status, note=body.note, actor_user_id=user.id
+    )
     if alert is None:
         raise AppError("alert_not_found", "No alert with that id.", status_code=404)
-    return ok(_alert_out(alert))
+    return ok(_alert_out(alert, signed_in=True))
 
 
 def _as_utc(value: datetime | None) -> datetime | None:

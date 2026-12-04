@@ -88,7 +88,10 @@ def test_model_dir_can_be_overridden(tmp_path: Path, monkeypatch: pytest.MonkeyP
 def test_values_load_from_env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("APP_ENV", raising=False)
     env_file = tmp_path / ".env"
-    env_file.write_text("APP_ENV=production\nUNRELATED_FRONTEND_VAR=1\n", encoding="utf-8")
+    secret = "k" * 40  # production refuses to start without a session key
+    env_file.write_text(
+        f"APP_ENV=production\nJWT_SECRET={secret}\nUNRELATED_FRONTEND_VAR=1\n", encoding="utf-8"
+    )
 
     settings = Settings(_env_file=env_file)
 

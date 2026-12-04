@@ -182,7 +182,9 @@ def test_patch_appends_notes_and_the_detail_shows_the_whole_history(client: Test
     notes = response.json()["data"]["notes"]
     assert [n["text"] for n in notes] == ["Checked the VPN logs.", "Owner confirmed."]
     assert notes[0]["created_at"] <= notes[1]["created_at"]
-    assert all(set(n) == {"id", "created_at", "text"} for n in notes)  # no author field
+    # Each note names the logged-in account that wrote it.
+    assert all(set(n) == {"id", "created_at", "text", "author"} for n in notes)
+    assert {n["author"] for n in notes} == {"analyst@example.com"}
     assert client.get(f"/api/v1/alerts/{alert_id}").json()["data"]["notes"] == notes
     listed = client.get("/api/v1/alerts?status=resolved").json()["data"]["alerts"]
     assert [a["notes"] for a in listed] == [notes]

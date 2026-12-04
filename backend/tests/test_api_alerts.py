@@ -18,6 +18,7 @@ from app.ml.persistence import save_model
 from app.ml.phishing_model import build_pipeline, save_phishing_model
 from app.ml.schema import FEATURE_COLUMNS
 from app.ml.training import fit, isolation_forest, random_forest
+from tests.conftest import log_in
 from tests.test_api_network import METRICS, _flow, _separable_flows
 from tests.test_phishing import (
     LEGIT_EMAIL,
@@ -75,7 +76,10 @@ def settings(make_settings: MakeSettings, make_flows: MakeFlows, tmp_path: Path)
 
 @pytest.fixture
 def client(settings: Settings) -> TestClient:
-    return TestClient(create_app(settings), raise_server_exceptions=False)
+    """A client with a logged-in session: every write route now needs one."""
+    test_client = TestClient(create_app(settings), raise_server_exceptions=False)
+    log_in(test_client, settings)
+    return test_client
 
 
 def _post_log(client: TestClient, path: str = "/api/v1/analyze/logs", body: bytes | None = None):
@@ -208,6 +212,7 @@ def test_flow_analysis_is_503_without_the_anomaly_model(
     shutil.copytree(settings.model_dir, broken)
     shutil.rmtree(broken / ANOMALY_DIRNAME)
     client = TestClient(create_app(settings.model_copy(update={"model_dir": broken})))
+    log_in(client, settings)
     body = {"flows": [_flow(_separable_flows(make_flows), 1)]}
 
     response = client.post("/api/v1/analyze/network", json=body)

@@ -26,5 +26,5 @@ services:
         sync: false
       - key: THREATFOX_API_KEY
         sync: false
-      - key: DEMO_WRITE_TOKEN
+      - key: JWT_SECRET
         sync: false

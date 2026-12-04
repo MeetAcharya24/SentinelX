@@ -30,6 +30,19 @@ _MESSAGE = "Too many requests. Please slow down and try again shortly."
 _BODY = fail("http_429", _MESSAGE).model_dump_json().encode()
 
 
+def client_address(scope: Scope, trust_proxy_headers: bool) -> str:
+    """The caller's address; behind a trusted proxy, the last X-Forwarded-For entry."""
+    if trust_proxy_headers:
+        forwarded = Headers(scope=scope).get("x-forwarded-for", "")
+        # The rightmost entry is the one the trusted proxy added; earlier ones are
+        # client-supplied and can be forged.
+        last = forwarded.rsplit(",", 1)[-1].strip()
+        if last:
+            return last
+    client = scope.get("client")
+    return client[0] if client else "unknown"
+
+
 @dataclass
 class _Bucket:
     tokens: float
@@ -71,15 +84,7 @@ class RateLimitMiddleware:
         await send({"type": "http.response.body", "body": _BODY})
 
     def _client_key(self, scope: Scope) -> str:
-        if self.trust_proxy_headers:
-            forwarded = Headers(scope=scope).get("x-forwarded-for", "")
-            # The rightmost entry is the one the trusted proxy added; earlier ones are
-            # client-supplied and can be forged.
-            last = forwarded.rsplit(",", 1)[-1].strip()
-            if last:
-                return last
-        client = scope.get("client")
-        return client[0] if client else "unknown"
+        return client_address(scope, self.trust_proxy_headers)
 
     def _spend(self, key: str, cost: float) -> int | None:
         """Takes `cost` tokens; returns None if allowed, else whole seconds to wait."""

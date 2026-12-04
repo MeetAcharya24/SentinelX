@@ -34,6 +34,7 @@ from app.detection.alerts import (
 )
 from app.main import create_app
 from app.storage.alerts import AlertStore, StoredAlert
+from tests.conftest import log_in
 
 MakeSettings = Callable[..., Settings]
 T0 = datetime(2026, 11, 26, 12, 0, tzinfo=UTC)
@@ -490,7 +491,9 @@ def api(make_settings: MakeSettings):
 
 def _use(app, settings: Settings, transport: FakeGroq) -> TestClient:
     app.state.analyst_service = AnalystService(settings, transport=transport)
-    return TestClient(app)
+    client = TestClient(app)
+    log_in(client, settings)
+    return client
 
 
 def test_the_endpoint_returns_a_cited_report_and_caches_it(api) -> None:
@@ -678,6 +681,7 @@ def test_analysis_requests_count_against_the_api_rate_limit(
 ) -> None:
     settings = make_settings(rate_limit_per_minute=60, rate_limit_burst=5)
     client = TestClient(create_app(settings))
+    log_in(client, settings)
 
     statuses = [client.post("/api/v1/alerts/1/analysis/refresh").status_code for _ in range(2)]
 
