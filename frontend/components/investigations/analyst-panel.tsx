@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
+import { RequireLogin } from "@/components/auth/login-prompt";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice, LoadingRows } from "@/components/ui/query-view";
 import { type AnalystReport, getAnalysis, refreshAnalysis } from "@/lib/api/analyst";
@@ -36,20 +37,25 @@ export function ReportBody({
   report,
   onRefresh,
   refreshing,
+  refreshAction,
   refreshError,
 }: {
   report: AnalystReport;
   onRefresh: () => void;
   refreshing: boolean;
+  /** Replaces the Regenerate button (the panel swaps in a login invitation for visitors). */
+  refreshAction?: ReactNode;
   refreshError: string | null;
 }) {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-mono text-xs text-muted-foreground">{sourceLine(report)}</p>
-        <Button variant="outline" size="sm" onClick={onRefresh} disabled={refreshing}>
-          {refreshing ? "Regenerating…" : "Regenerate"}
-        </Button>
+        {refreshAction ?? (
+          <Button variant="outline" size="sm" onClick={onRefresh} disabled={refreshing}>
+            {refreshing ? "Regenerating…" : "Regenerate"}
+          </Button>
+        )}
       </div>
       {refreshError && (
         <p role="alert" className="text-sm">
@@ -143,6 +149,13 @@ export function AnalystPanel({ alertId }: { alertId: number }) {
       onRefresh={refresh}
       refreshing={refreshing}
       refreshError={refreshError}
+      refreshAction={
+        <RequireLogin action="regenerate this explanation">
+          <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing}>
+            {refreshing ? "Regenerating…" : "Regenerate"}
+          </Button>
+        </RequireLogin>
+      }
     />
   );
 }

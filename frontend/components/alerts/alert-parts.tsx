@@ -54,9 +54,20 @@ export function timelineEvents(alert: Alert): TimelineEvent[] {
   if (alert.occurred_at) events.push({ at: alert.occurred_at, text: "Activity occurred" });
   events.push({
     at: alert.created_at,
-    text: `Alert generated (${alert.severity}, ${alert.confidence}% confidence)`,
+    text:
+      `Alert generated (${alert.severity}, ${alert.confidence}% confidence)` +
+      (alert.created_by ? `, uploaded by ${alert.created_by}` : ""),
   });
-  for (const note of alert.notes) events.push({ at: note.created_at, text: `Note: ${note.text}` });
+  // The first entry is the opening `open`, already told by the line above.
+  for (const change of alert.status_history.slice(1)) {
+    events.push({
+      at: change.changed_at,
+      text: `Status set to ${change.status.replace("_", " ")}` + (change.changed_by ? ` by ${change.changed_by}` : ""),
+    });
+  }
+  for (const note of alert.notes) {
+    events.push({ at: note.created_at, text: `Note${note.author ? ` from ${note.author}` : ""}: ${note.text}` });
+  }
   return events.sort((a, b) => a.at.localeCompare(b.at));
 }
 
@@ -84,6 +95,7 @@ export function Facts({ alert }: { alert: Alert }) {
     ["Asset", alert.asset ?? "Not reported"],
     ["Confidence", `${alert.confidence}%`],
     ["Detected", formatDateTime(alert.created_at)],
+    ["Uploaded by", alert.created_by ?? "Seeded demo data"],
   ];
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-sm">

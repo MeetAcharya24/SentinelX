@@ -1,5 +1,6 @@
 "use client";
 
+import { AccountMenu } from "@/components/shell/account-menu";
 import { useApiHealth } from "@/lib/api/use-api-health";
 import { cn } from "@/lib/utils";
 
@@ -31,12 +32,15 @@ export function Topbar() {
           {label}
         </span>
       </div>
-      {state.status === "online" && (
-        <p className="hidden font-mono text-xs text-muted-foreground sm:block">
-          v{state.data.version} ·{" "}
-          {state.data.analyst.mode === "llm" ? "hosted analyst" : "built-in analyst"}
-        </p>
-      )}
+      <div className="flex min-w-0 items-center gap-4">
+        {state.status === "online" && (
+          <p className="hidden font-mono text-xs text-muted-foreground lg:block">
+            v{state.data.version} ·{" "}
+            {state.data.analyst.mode === "llm" ? "hosted analyst" : "built-in analyst"}
+          </p>
+        )}
+        <AccountMenu />
+      </div>
     </header>
   );
 }

@@ -1,6 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { API_BASE_URL, ApiError, apiGet, apiPatch, apiPost } from "@/lib/api/client";
+import {
+  API_BASE_URL,
+  ApiError,
+  apiGet,
+  apiPatch,
+  apiPost,
+  apiPostJson,
+  setUnauthenticatedHandler,
+} from "@/lib/api/client";
 
 function stubFetch(response: Response | Error) {
   const fetchMock = vi.fn(() =>
@@ -69,7 +77,7 @@ describe("apiGet", () => {
   });
 });
 
-describe("write token", () => {
+describe("session cookie", () => {
   const ok = () => jsonResponse({ success: true, data: {}, error: null });
   // A Response body can be read once, so each call gets a fresh one.
   const stubFreshFetch = () => {
@@ -77,34 +85,74 @@ describe("write token", () => {
     vi.stubGlobal("fetch", fetchMock);
     return fetchMock;
   };
+  const initOf = (fetchMock: ReturnType<typeof stubFreshFetch>, call: number) =>
+    (fetchMock.mock.calls[call] as unknown as [string, RequestInit])[1];
 
-  it("is sent on writes and not on reads when configured", async () => {
-    vi.stubEnv("NEXT_PUBLIC_DEMO_WRITE_TOKEN", "demo-token-value");
+  it("is sent with reads and writes alike", async () => {
     const fetchMock = stubFreshFetch();
 
     await apiGet("/api/v1/alerts");
     await apiPost("/api/v1/alerts/1/analysis/refresh");
     await apiPatch("/api/v1/alerts/1", { status: "resolved" });
+    await apiPostJson("/api/v1/auth/login", { email: "a@b.c", password: "x" });
 
-    const sent = (call: number) =>
-      (fetchMock.mock.calls[call] as unknown as [string, RequestInit])[1].headers as Record<
-        string,
-        string
-      >;
-    expect(sent(0)["X-Demo-Write-Token"]).toBeUndefined();
-    expect(sent(1)["X-Demo-Write-Token"]).toBe("demo-token-value");
-    expect(sent(2)["X-Demo-Write-Token"]).toBe("demo-token-value");
-    vi.unstubAllEnvs();
+    for (const call of [0, 1, 2, 3]) expect(initOf(fetchMock, call).credentials).toBe("include");
   });
 
-  it("is omitted when not configured", async () => {
-    vi.stubEnv("NEXT_PUBLIC_DEMO_WRITE_TOKEN", "");
+  it("is the only credential: no token header is ever attached", async () => {
     const fetchMock = stubFreshFetch();
 
     await apiPost("/api/v1/alerts/1/analysis/refresh");
 
-    const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
-    expect(init.headers).not.toHaveProperty("X-Demo-Write-Token");
-    vi.unstubAllEnvs();
+    expect(initOf(fetchMock, 0).headers).not.toHaveProperty("X-Demo-Write-Token");
+  });
+
+  it("sends JSON bodies as JSON", async () => {
+    const fetchMock = stubFreshFetch();
+
+    await apiPostJson("/api/v1/auth/signup", { email: "a@b.c", password: "long enough pw" });
+
+    const init = initOf(fetchMock, 0);
+    expect(init.method).toBe("POST");
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect(JSON.parse(init.body as string)).toEqual({ email: "a@b.c", password: "long enough pw" });
+  });
+});
+
+describe("unauthenticated handler", () => {
+  const notAuthenticated = () =>
+    jsonResponse(
+      { success: false, data: null, error: { code: "not_authenticated", message: "Log in.", details: null } },
+      401,
+    );
+
+  afterEach(() => setUnauthenticatedHandler(null));
+
+  it("is told when the API refuses for want of a session", async () => {
+    const handler = vi.fn();
+    setUnauthenticatedHandler(handler);
+    stubFetch(notAuthenticated());
+
+    await expect(apiPatch("/api/v1/alerts/1", { note: "n" })).rejects.toMatchObject({
+      code: "not_authenticated",
+      status: 401,
+    });
+
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
+  it("is not told about other errors", async () => {
+    const handler = vi.fn();
+    setUnauthenticatedHandler(handler);
+    stubFetch(
+      jsonResponse(
+        { success: false, data: null, error: { code: "invalid_credentials", message: "No.", details: null } },
+        401,
+      ),
+    );
+
+    await expect(apiPostJson("/api/v1/auth/login", {})).rejects.toBeInstanceOf(ApiError);
+
+    expect(handler).not.toHaveBeenCalled();
   });
 });

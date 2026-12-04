@@ -29,7 +29,10 @@ export type Evidence = {
   examples: string[];
 };
 
-export type AlertNote = { id: number; created_at: string; text: string };
+/** `author` is the account's email for a logged-in viewer and "a signed-in user" for a visitor. */
+export type AlertNote = { id: number; created_at: string; text: string; author: string | null };
+
+export type StatusChange = { status: AlertStatus; changed_at: string; changed_by: string | null };
 
 export type Alert = {
   id: number;
@@ -44,7 +47,11 @@ export type Alert = {
   evidence: Evidence[];
   status: AlertStatus;
   demo: boolean;
+  /** Who uploaded the input behind this alert; null for the seeded demo data. */
+  created_by: string | null;
   notes: AlertNote[];
+  /** Every status the alert has had, oldest first, including the opening `open`. */
+  status_history: StatusChange[];
 };
 
 /** The API caps one page of alerts at this many (backend MAX_PAGE_SIZE). */

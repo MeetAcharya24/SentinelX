@@ -17,7 +17,9 @@ const base: Alert = {
   evidence: [],
   status: "open",
   demo: true,
+  created_by: null,
   notes: [],
+  status_history: [],
 };
 
 let page = { total: 2, limit: 200, offset: 0, alerts: [base, { ...base, id: 2, asset: "web-01", source: "9.9.9.9" }] };

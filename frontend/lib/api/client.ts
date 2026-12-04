@@ -2,18 +2,14 @@ export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000"
 ).replace(/\/+$/, "");
 
-const WRITE_TOKEN_HEADER = "X-Demo-Write-Token";
-const WRITE_METHODS = new Set(["POST", "PATCH", "PUT", "DELETE"]);
-
 /**
- * The public demo's write token, attached to write requests only. It is baked into the
- * browser bundle, so anyone can read it: it is friction against casual and automated abuse,
- * not a secret (see DECISIONS.md). Unset locally, where the backend checks nothing.
+ * Called when the API says the session is missing or expired (`not_authenticated`), so the
+ * signed-in state shown in the interface can follow the server instead of drifting from it.
  */
-function writeHeaders(method: string | undefined): Record<string, string> {
-  const token = process.env.NEXT_PUBLIC_DEMO_WRITE_TOKEN;
-  if (!token || !WRITE_METHODS.has((method ?? "GET").toUpperCase())) return {};
-  return { [WRITE_TOKEN_HEADER]: token };
+let onUnauthenticated: (() => void) | null = null;
+
+export function setUnauthenticatedHandler(handler: (() => void) | null): void {
+  onUnauthenticated = handler;
 }
 
 export type ApiErrorDetail = { field: string; message: string };
@@ -57,7 +53,10 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...init,
-      headers: { Accept: "application/json", ...writeHeaders(init.method), ...init.headers },
+      // The session lives in an httpOnly cookie the page cannot read; `include` is what makes
+      // the browser send it to the API's origin (and accept the one login sets).
+      credentials: "include",
+      headers: { Accept: "application/json", ...init.headers },
     });
   } catch (error) {
     if (init.signal?.aborted) throw error;
@@ -77,6 +76,7 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   }
   if (!body.success) {
     const { code, message, details } = body.error;
+    if (code === "not_authenticated") onUnauthenticated?.();
     throw new ApiError(code, message, response.status, details);
   }
   return body.data as T;
@@ -90,6 +90,15 @@ export function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
 /** POSTs with no body (an action such as a refresh) and unwraps the envelope. */
 export function apiPost<T>(path: string): Promise<T> {
   return request<T>(path, { method: "POST" });
+}
+
+/** POSTs a JSON body (for example login credentials) and unwraps the envelope. */
+export function apiPostJson<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 
 /** PATCHes JSON to a backend path and unwraps the envelope. */

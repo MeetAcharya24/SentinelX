@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { RequireLogin } from "@/components/auth/login-prompt";
 import { Button } from "@/components/ui/button";
 import { type Alert, type AlertStatus, updateAlert } from "@/lib/api/alerts";
 import { toApiError } from "@/lib/api/client";
@@ -30,6 +31,7 @@ export function StatusActions({ alert, onUpdated }: { alert: Alert; onUpdated: (
   }
 
   return (
+    <RequireLogin action="change this alert's status">
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
         {ACTIONS.filter((action) => action.status !== alert.status).map((action) => (
@@ -50,5 +52,6 @@ export function StatusActions({ alert, onUpdated }: { alert: Alert; onUpdated: (
         </p>
       )}
     </div>
+    </RequireLogin>
   );
 }

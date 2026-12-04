@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, Suspense } from "react";
+import { AuthProvider } from "@/lib/auth/auth-context";
 import { IntelCredit } from "@/components/shell/intel-credit";
 import { MotionSync } from "@/components/shell/motion-sync";
 import { Atmosphere } from "@/components/shell/atmosphere";
@@ -9,7 +10,7 @@ import { Topbar } from "@/components/shell/topbar";
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
-    <>
+    <AuthProvider>
       <MotionSync />
       <Atmosphere />
       <a
@@ -32,6 +33,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           </footer>
         </div>
       </div>
-    </>
+    </AuthProvider>
   );
 }

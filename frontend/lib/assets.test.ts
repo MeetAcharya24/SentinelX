@@ -17,7 +17,9 @@ function alert(overrides: Partial<Alert>): Alert {
     evidence: [],
     status: "open",
     demo: false,
+    created_by: null,
     notes: [],
+    status_history: [],
     ...overrides,
   };
 }

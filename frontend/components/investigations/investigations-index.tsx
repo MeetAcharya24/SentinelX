@@ -38,7 +38,7 @@ export function InvestigationsIndex() {
                         </div>
                         <p className="mt-2 text-sm font-medium">{alert.title}</p>
                         <p className="mt-1 text-xs text-muted-foreground">
-                          {alert.notes.length} notes · detected {timeAgo(alert.created_at)}
+                          {alert.notes.length} {alert.notes.length === 1 ? "note" : "notes"} · detected {timeAgo(alert.created_at)}
                         </p>
                       </Plate>
                     </Link>

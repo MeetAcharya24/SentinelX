@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { RequireLogin } from "@/components/auth/login-prompt";
 import { Button } from "@/components/ui/button";
 import { analyzeLogFile } from "@/lib/api/alerts";
 import { ApiError, toApiError } from "@/lib/api/client";
@@ -41,6 +42,7 @@ export function LogUpload({ onAnalyzed }: { onAnalyzed: () => void }) {
   }
 
   return (
+    <RequireLogin action="upload and analyse a log file">
     <form onSubmit={submit} className="flex flex-wrap items-center gap-3" aria-label="Analyse a log file">
       <input
         ref={input}
@@ -62,5 +64,6 @@ export function LogUpload({ onAnalyzed }: { onAnalyzed: () => void }) {
         </p>
       )}
     </form>
+    </RequireLogin>
   );
 }
