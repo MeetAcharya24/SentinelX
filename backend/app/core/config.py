@@ -31,7 +31,8 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["development", "test", "production"] = "development"
-    database_url: str = "sqlite:///./sentinelx.db"
+    # A Postgres connection string (Neon in dev/production; a local Postgres in tests).
+    database_url: str = "postgresql://postgres:postgres@localhost:5432/sentinelx"
     log_level: LogLevel = "info"
     cors_origins: str = "http://localhost:3000"
     # Largest request body accepted; scoring 100 flows needs about 70 KB.
@@ -88,13 +89,12 @@ class Settings(BaseSettings):
     def _normalise_log_level(cls, value: object) -> object:
         return value.lower() if isinstance(value, str) else value
 
-    @property
-    def sqlite_path(self) -> Path:
-        """File behind DATABASE_URL; only sqlite:/// URLs are supported."""
-        prefix = "sqlite:///"
-        if not self.database_url.startswith(prefix):
-            raise ValueError("DATABASE_URL must start with sqlite:///")
-        return Path(self.database_url[len(prefix) :])
+    @field_validator("database_url")
+    @classmethod
+    def _database_url_is_postgres(cls, value: str) -> str:
+        if not value.startswith(("postgresql://", "postgres://")):
+            raise ValueError("DATABASE_URL must be a postgresql:// connection string")
+        return value
 
     @property
     def blocklist_path(self) -> Path:

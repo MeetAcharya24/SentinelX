@@ -70,7 +70,6 @@ def settings(make_settings: MakeSettings, make_flows: MakeFlows, tmp_path: Path)
         model_dir=network_dir,
         phishing_model_dir=tmp_path / "phishing",
         blocklist_dir=blocklists,
-        database_url=f"sqlite:///{tmp_path / 'alerts.db'}",
     )
 
 
@@ -281,9 +280,10 @@ def test_log_alerts_carry_feed_evidence_when_the_cache_has_a_match(
 ) -> None:
     from datetime import UTC, datetime  # noqa: PLC0415
 
+    from app.core.db import get_pool  # noqa: PLC0415
     from app.intel.store import IntelStore, Ioc  # noqa: PLC0415
 
-    IntelStore(settings.sqlite_path).replace_feed(
+    IntelStore(get_pool(settings.database_url)).replace_feed(
         "feodo_tracker",
         [Ioc("ip", "203.0.113.45", malware="QakBot")],
         now=datetime(2026, 11, 26, 10, 0, tzinfo=UTC),

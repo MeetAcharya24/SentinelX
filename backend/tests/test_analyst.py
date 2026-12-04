@@ -8,7 +8,6 @@ import json
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -25,6 +24,7 @@ from app.analyst.grounding import (
 )
 from app.analyst.service import FALLBACK_RETRY, AnalystService
 from app.core.config import Settings
+from app.core.db import get_pool
 from app.detection.alerts import (
     AlertCandidate,
     AlertCategory,
@@ -322,15 +322,13 @@ def test_a_malformed_hosted_answer_is_a_provider_error(
 
 
 @pytest.fixture
-def make_service(make_settings: MakeSettings, tmp_path: Path):
+def make_service(make_settings: MakeSettings):
     clock = {"now": T0, "mono": 0.0}
 
     def _make(
         *, key: str | None = "sk-test", transport=None, **overrides: object
     ) -> AnalystService:
-        settings = make_settings(
-            database_url=f"sqlite:///{tmp_path / 'a.db'}", groq_api_key=key, **overrides
-        )
+        settings = make_settings(groq_api_key=key, **overrides)
         return AnalystService(
             settings,
             transport=transport or FakeGroq(_answer()),
@@ -466,10 +464,8 @@ def test_the_local_call_budget_stops_hosted_calls_before_the_providers_limit(
 
 
 @pytest.fixture
-def api(make_settings: MakeSettings, tmp_path: Path):
-    settings = make_settings(
-        database_url=f"sqlite:///{tmp_path / 'api.db'}", groq_api_key="sk-test"
-    )
+def api(make_settings: MakeSettings):
+    settings = make_settings(groq_api_key="sk-test")
     app = create_app(settings)
     candidate = AlertCandidate(
         severity=AlertSeverity.HIGH,
@@ -488,7 +484,7 @@ def api(make_settings: MakeSettings, tmp_path: Path):
             ),
         ),
     )
-    (stored,) = AlertStore(settings.sqlite_path).add_many([candidate], demo=False)
+    (stored,) = AlertStore(get_pool(settings.database_url)).add_many([candidate], demo=False)
     return settings, app, stored.id
 
 
@@ -565,7 +561,7 @@ def _add_alert(settings: Settings, source: str) -> int:
         title="Burst of failed logins",
         evidence=(BURST,),
     )
-    (stored,) = AlertStore(settings.sqlite_path).add_many([candidate], demo=False)
+    (stored,) = AlertStore(get_pool(settings.database_url)).add_many([candidate], demo=False)
     return stored.id
 
 
@@ -655,9 +651,9 @@ def test_the_analyst_never_changes_status_or_severity_even_if_the_model_obeys_in
 
 
 def test_without_a_key_the_endpoint_works_and_reports_the_builtin_mode(
-    make_settings: MakeSettings, tmp_path: Path
+    make_settings: MakeSettings,
 ) -> None:
-    settings = make_settings(database_url=f"sqlite:///{tmp_path / 'nokey.db'}")
+    settings = make_settings()
     app = create_app(settings)
     candidate = AlertCandidate(
         AlertSeverity.LOW,
@@ -668,7 +664,7 @@ def test_without_a_key_the_endpoint_works_and_reports_the_builtin_mode(
         "Odd change",
         (Evidence(EvidenceKind.RULE_MATCH, "off_hours_change", "A change at 02:51 UTC.", None),),
     )
-    (stored,) = AlertStore(settings.sqlite_path).add_many([candidate], demo=False)
+    (stored,) = AlertStore(get_pool(settings.database_url)).add_many([candidate], demo=False)
 
     data = TestClient(app).get(f"/api/v1/alerts/{stored.id}/analysis").json()["data"]
 
@@ -678,11 +674,9 @@ def test_without_a_key_the_endpoint_works_and_reports_the_builtin_mode(
 
 
 def test_analysis_requests_count_against_the_api_rate_limit(
-    make_settings: MakeSettings, tmp_path: Path
+    make_settings: MakeSettings,
 ) -> None:
-    settings = make_settings(
-        database_url=f"sqlite:///{tmp_path / 'rl.db'}", rate_limit_per_minute=60, rate_limit_burst=5
-    )
+    settings = make_settings(rate_limit_per_minute=60, rate_limit_burst=5)
     client = TestClient(create_app(settings))
 
     statuses = [client.post("/api/v1/alerts/1/analysis/refresh").status_code for _ in range(2)]

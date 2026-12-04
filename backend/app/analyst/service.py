@@ -11,15 +11,17 @@ The analyst is advisory: nothing here writes to an alert.
 
 import json
 import logging
-import sqlite3
 import threading
 import time
 from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Literal, Protocol
+
+from psycopg import Connection
+from psycopg.rows import DictRow
+from psycopg_pool import ConnectionPool
 
 from app.analyst.deterministic import DeterministicAnalyst
 from app.analyst.groq import (
@@ -37,6 +39,7 @@ from app.analyst.grounding import (
     validate_content,
 )
 from app.core.config import Settings
+from app.core.db import get_pool
 from app.storage.alerts import StoredAlert
 
 logger = logging.getLogger("sentinelx.analyst")
@@ -44,18 +47,6 @@ logger = logging.getLogger("sentinelx.analyst")
 ADVISORY = "Advisory only: this explanation never changes an alert's status or severity."
 # A fallback shown because the hosted provider failed is retried after this long.
 FALLBACK_RETRY = timedelta(minutes=10)
-_BUSY_TIMEOUT_SECONDS = 10
-
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS alert_analyses (
-    alert_id INTEGER PRIMARY KEY,
-    provider TEXT NOT NULL,
-    evidence_hash TEXT NOT NULL,
-    report TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    retry_after TEXT
-);
-"""
 
 
 class AnalystReport(AnalysisContent):
@@ -104,20 +95,13 @@ class SlidingWindowLimiter:
 
 
 class AnalysisCache:
-    def __init__(self, path: Path) -> None:
-        self._path = path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
-            connection.executescript(_SCHEMA)
+    def __init__(self, pool: ConnectionPool[DictRow]) -> None:
+        self._pool = pool
 
     @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self._path, timeout=_BUSY_TIMEOUT_SECONDS)
-        try:
-            with connection:
-                yield connection
-        finally:
-            connection.close()
+    def _connect(self) -> Iterator[Connection[DictRow]]:
+        with self._pool.connection() as connection:
+            yield connection
 
     def get(
         self, alert_id: int, provider: str, evidence_hash: str, now: datetime
@@ -125,14 +109,16 @@ class AnalysisCache:
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT provider, evidence_hash, report, retry_after FROM alert_analyses"
-                " WHERE alert_id = ?",
+                " WHERE alert_id = %s",
                 (alert_id,),
             ).fetchone()
-        if row is None or (row[0], row[1]) != (provider, evidence_hash):
+        if row is None or (row["provider"], row["evidence_hash"]) != (provider, evidence_hash):
             return None
-        if row[3] is not None and now >= datetime.fromisoformat(row[3]):
+        if row["retry_after"] is not None and now >= datetime.fromisoformat(row["retry_after"]):
             return None
-        return AnalystReport.model_validate(json.loads(row[2])).model_copy(update={"cached": True})
+        return AnalystReport.model_validate(json.loads(row["report"])).model_copy(
+            update={"cached": True}
+        )
 
     def put(
         self, alert_id: int, provider: str, report: AnalystReport, retry_after: datetime | None
@@ -140,10 +126,10 @@ class AnalysisCache:
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO alert_analyses (alert_id, provider, evidence_hash, report,"
-                " created_at, retry_after) VALUES (?, ?, ?, ?, ?, ?)"
-                " ON CONFLICT(alert_id) DO UPDATE SET provider = excluded.provider,"
-                " evidence_hash = excluded.evidence_hash, report = excluded.report,"
-                " created_at = excluded.created_at, retry_after = excluded.retry_after",
+                " created_at, retry_after) VALUES (%s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (alert_id) DO UPDATE SET provider = EXCLUDED.provider,"
+                " evidence_hash = EXCLUDED.evidence_hash, report = EXCLUDED.report,"
+                " created_at = EXCLUDED.created_at, retry_after = EXCLUDED.retry_after",
                 (
                     alert_id,
                     provider,
@@ -165,7 +151,7 @@ class AnalystService:
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._now = now
-        self._cache = AnalysisCache(settings.sqlite_path)
+        self._cache = AnalysisCache(get_pool(settings.database_url))
         self._builtin = DeterministicAnalyst()
         self._hosted: GroqAnalyst | None = None
         if settings.llm_configured and settings.groq_api_key is not None:

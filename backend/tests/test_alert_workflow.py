@@ -1,12 +1,14 @@
 """Investigation workflow: status changes and append-only analyst notes."""
 
-import sqlite3
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.config import Settings
+from app.core.db import get_pool
 from app.detection.alerts import (
     AlertCandidate,
     AlertCategory,
@@ -33,8 +35,8 @@ def _candidate(source: str = "203.0.113.45") -> AlertCandidate:
 
 
 @pytest.fixture
-def store(tmp_path: Path) -> AlertStore:
-    return AlertStore(tmp_path / "alerts.db")
+def store(make_settings: Callable[..., Settings]) -> AlertStore:
+    return AlertStore(get_pool(make_settings().database_url))
 
 
 def _one(store: AlertStore) -> StoredAlert:
@@ -135,36 +137,22 @@ def test_updating_a_missing_alert_is_none(store: AlertStore) -> None:
 
 
 def test_the_database_itself_refuses_to_edit_or_delete_notes(
-    store: AlertStore, tmp_path: Path
+    store: AlertStore, make_settings: Callable[..., Settings]
 ) -> None:
     saved = _one(store)
     store.update(saved.id, note="keep me")
-    connection = sqlite3.connect(tmp_path / "alerts.db")
-    try:
-        with pytest.raises(sqlite3.DatabaseError, match="append-only"):
-            connection.execute("UPDATE alert_notes SET text = 'changed'")
-        with pytest.raises(sqlite3.DatabaseError, match="append-only"):
-            connection.execute("DELETE FROM alert_notes")
-    finally:
-        connection.close()
+    pool = get_pool(make_settings().database_url)
+    with pool.connection() as connection:
+        # Each refused statement runs in its own transaction block (a savepoint under
+        # the test fixture's outer transaction), undone when the trigger raises.
+        with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
+            with connection.transaction():
+                connection.execute("UPDATE alert_notes SET text = 'changed'")
+        with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
+            with connection.transaction():
+                connection.execute("DELETE FROM alert_notes")
 
     assert [n.text for n in _reload(store, saved).notes] == ["keep me"]
-
-
-def test_an_item_3_database_without_notes_gains_the_table_when_reopened(tmp_path: Path) -> None:
-    path = tmp_path / "old.db"
-    AlertStore(path).add_many([_candidate()], demo=False)
-    connection = sqlite3.connect(path)
-    connection.executescript(
-        "DROP TRIGGER alert_notes_no_update; DROP TRIGGER alert_notes_no_delete;"
-        " DROP TABLE alert_notes;"
-    )
-    connection.close()
-
-    updated = AlertStore(path).update(1, note="after upgrade")
-
-    assert updated is not None
-    assert [n.text for n in updated.notes] == ["after upgrade"]
 
 
 def _first_alert_id(client: TestClient) -> int:

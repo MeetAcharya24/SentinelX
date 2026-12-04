@@ -52,16 +52,14 @@ def _send(client: TestClient, method: str, path: str, options: dict, token: str 
 
 
 @pytest.fixture
-def protected(make_settings: MakeSettings, tmp_path) -> TestClient:
-    settings = make_settings(
-        database_url=f"sqlite:///{tmp_path / 'alerts.db'}", demo_write_token=TOKEN
-    )
+def protected(make_settings: MakeSettings) -> TestClient:
+    settings = make_settings(demo_write_token=TOKEN)
     return TestClient(create_app(settings))
 
 
 @pytest.fixture
-def open_client(make_settings: MakeSettings, tmp_path) -> TestClient:
-    settings = make_settings(database_url=f"sqlite:///{tmp_path / 'alerts.db'}")
+def open_client(make_settings: MakeSettings) -> TestClient:
+    settings = make_settings()
     return TestClient(create_app(settings))
 
 

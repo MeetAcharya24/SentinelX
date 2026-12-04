@@ -1,13 +1,21 @@
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import psycopg
 import pytest
+from dotenv import dotenv_values
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from psycopg.pq import TransactionStatus
+from psycopg.rows import DictRow, dict_row
 
-from app.core.config import Settings
+from app.core import db
+from app.core.config import REPO_ROOT, Settings
+from app.core.db import close_all_pools, get_pool
 from app.main import create_app
 from app.ml.schema import (
     ATTACK_CATEGORY_COLUMN,
@@ -17,6 +25,38 @@ from app.ml.schema import (
     NUMERIC_FEATURES,
 )
 
+# Tables truncated before each test, in an order that satisfies every foreign key.
+_APP_TABLES = (
+    "alert_notes",
+    "alert_status_history",
+    "alert_analyses",
+    "alerts",
+    "threat_intel_iocs",
+    "threat_intel_feeds",
+    "users",
+)
+
+
+def _test_database_url() -> str:
+    """A Postgres database reserved for tests, read from `.env` (never from chat).
+
+    Kept separate from `DATABASE_URL` on purpose: tests truncate every table before
+    each run, which must never happen to the real development database.
+    """
+    url = os.environ.get("TEST_DATABASE_URL") or dotenv_values(REPO_ROOT / ".env").get(
+        "TEST_DATABASE_URL"
+    )
+    if not url:
+        pytest.exit(
+            "TEST_DATABASE_URL is not set. Point it at a Postgres database reserved for "
+            "tests (for example a second Neon branch) in the repository's .env file.",
+            returncode=1,
+        )
+    return url
+
+
+TEST_DATABASE_URL = _test_database_url()
+
 
 @pytest.fixture
 def make_settings() -> Callable[..., Settings]:
@@ -24,16 +64,77 @@ def make_settings() -> Callable[..., Settings]:
 
     def _make(**overrides: object) -> Settings:
         return Settings(
-            _env_file=None, **{"app_env": "test", "demo_write_token": None, **overrides}
+            _env_file=None,
+            **{
+                "app_env": "test",
+                "database_url": TEST_DATABASE_URL,
+                "demo_write_token": None,
+                **overrides,
+            },
         )
 
     return _make
 
 
+class _SavepointPool:
+    """Stands in for the real pool during tests: every `connection()` block runs on one
+    shared connection, inside the test's open transaction, as a savepoint.
+
+    Savepoints behave like the commit/rollback the stores rely on: a block that
+    finishes is kept for the rest of the test, and one that raises (an append-only
+    trigger firing, a constraint violation) is undone, exactly as in production.
+    """
+
+    def __init__(self, connection: psycopg.Connection[DictRow]) -> None:
+        self._connection = connection
+
+    @contextmanager
+    def connection(self) -> Iterator[psycopg.Connection[DictRow]]:
+        # `transaction()` on a connection with nothing open would start, and then
+        # commit, a real transaction; one cheap statement opens the test's own first.
+        if self._connection.info.transaction_status == TransactionStatus.IDLE:
+            self._connection.execute("SELECT 1")
+        with self._connection.transaction():
+            yield self._connection
+
+    def close(self) -> None:
+        self._connection.close()
+
+
+@pytest.fixture(scope="session")
+def _test_connection() -> Iterator[psycopg.Connection[DictRow]]:
+    """One connection for the whole session; every test runs in a transaction it rolls back.
+
+    The schema is created, and leftovers from earlier runs cleared, through the real
+    pool first (committed); only then is the pool swapped for the savepoint stand-in.
+    """
+    real_pool = get_pool(TEST_DATABASE_URL)
+    with real_pool.connection() as connection:
+        connection.execute(f"TRUNCATE {', '.join(_APP_TABLES)} RESTART IDENTITY CASCADE")
+    connection = psycopg.connect(TEST_DATABASE_URL, row_factory=dict_row, autocommit=False)
+    db._pools[TEST_DATABASE_URL] = _SavepointPool(connection)  # type: ignore[assignment]
+    yield connection
+    db._pools[TEST_DATABASE_URL] = real_pool
+    connection.close()
+    close_all_pools()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_database(_test_connection: psycopg.Connection[DictRow]) -> Iterator[None]:
+    """Rolls back whatever the test did, so nothing persists into the next test.
+
+    The transaction opens lazily on a test's first database call (`_SavepointPool`), so a
+    test that never touches the database costs no round trip. Identity counters are not
+    rolled back; no test depends on a particular id.
+    """
+    yield
+    _test_connection.rollback()
+
+
 @pytest.fixture
 def data_dir() -> Path:
     """Location of the locally downloaded datasets, which may be absent."""
-    return Settings(_env_file=None).data_dir
+    return Settings(_env_file=None, database_url=TEST_DATABASE_URL).data_dir
 
 
 @pytest.fixture

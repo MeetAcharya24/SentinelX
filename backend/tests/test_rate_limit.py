@@ -140,7 +140,10 @@ def test_the_client_table_stays_bounded() -> None:
 
 @pytest.fixture
 def client(make_settings: MakeSettings) -> TestClient:
-    return TestClient(create_app(make_settings(rate_limit_per_minute=60, rate_limit_burst=3)))
+    # A near-zero refill rate: each request now costs real network time against Neon
+    # (unlike the old local SQLite file), so a realistic per-minute rate would refill
+    # enough tokens between requests to mask the burst running out.
+    return TestClient(create_app(make_settings(rate_limit_per_minute=1, rate_limit_burst=3)))
 
 
 def test_the_api_answers_429_in_the_envelope_with_retry_after_and_request_id(

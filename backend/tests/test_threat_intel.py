@@ -4,12 +4,14 @@ Both feeds are replaced by fake fetchers: nothing here touches the network.
 """
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_network
-from pathlib import Path
 
 import pytest
 
+from app.core.config import Settings
+from app.core.db import get_pool
 from app.detection.alerts import AlertCandidate, AlertCategory, AlertSeverity, EvidenceKind
 from app.detection.enrichment import email_evidence, enrich_log_candidates
 from app.detection.pipeline import alerts_from_email, alerts_from_log
@@ -97,8 +99,8 @@ class FakeFeeds:
 
 
 @pytest.fixture
-def store(tmp_path: Path) -> IntelStore:
-    return IntelStore(tmp_path / "intel.db")
+def store(make_settings: Callable[..., Settings]) -> IntelStore:
+    return IntelStore(get_pool(make_settings().database_url))
 
 
 # --- parsing ---------------------------------------------------------------
@@ -318,12 +320,16 @@ def test_a_failed_feed_is_not_retried_for_an_hour(store: IntelStore) -> None:
 
 
 def test_run_reports_each_feed_and_exits_non_zero_on_failure(
-    make_settings, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    make_settings: Callable[..., Settings], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    settings = make_settings(database_url=f"sqlite:///{tmp_path / 'a.db'}")
+    settings = make_settings()
     ok_code = refresh.run(settings, fetch=FakeFeeds())
-    failing = make_settings(database_url=f"sqlite:///{tmp_path / 'b.db'}")
-    bad_code = refresh.run(failing, fetch=FakeFeeds(feodo=b"nope"))
+
+    # A fresh feed-state table, same as the second of two independent databases would give:
+    # the second run must not be skipped by the first's just-recorded success.
+    with get_pool(settings.database_url).connection() as connection:
+        connection.execute("TRUNCATE threat_intel_iocs, threat_intel_feeds")
+    bad_code = refresh.run(settings, fetch=FakeFeeds(feodo=b"nope"))
 
     output = capsys.readouterr().out
     assert (ok_code, bad_code) == (0, 1)
@@ -448,8 +454,10 @@ def test_alerts_from_email_appends_intel_evidence_to_an_existing_alert(
 # --- storage: repeated uploads still de-duplicate across refreshes ----------
 
 
-def test_a_repeat_after_a_refresh_is_still_a_duplicate(tmp_path: Path, store: IntelStore) -> None:
-    alerts = AlertStore(tmp_path / "alerts.db")
+def test_a_repeat_after_a_refresh_is_still_a_duplicate(
+    make_settings: Callable[..., Settings], store: IntelStore
+) -> None:
+    alerts = AlertStore(get_pool(make_settings().database_url))
     refresh.refresh_all(store, threatfox_key="k", fetch=FakeFeeds(), now=NOW)
     first = alerts.ingest(_log_candidates(ThreatIntel(store)), demo=False)
 

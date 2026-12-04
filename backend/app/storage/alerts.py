@@ -1,18 +1,21 @@
-"""SQLite persistence for alerts.
+"""Postgres persistence for alerts.
 
-Each call opens its own short-lived connection, so the store is safe to use from
-the API's worker threads. Alerts are added in batches; afterwards only their status
-can change, and notes can be appended but never edited or removed.
+Stores take a shared connection pool (`app.core.db.get_pool`) rather than opening a
+connection per call: unlike a local SQLite file, a networked Postgres call pays a
+real round trip, so connections are reused. Schema creation lives in `app.core.db`,
+run once per database rather than once per store instance.
 """
 
 import hashlib
 import json
-import sqlite3
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+
+from psycopg import Connection
+from psycopg.rows import DictRow
+from psycopg_pool import ConnectionPool
 
 from app.detection.alerts import (
     SEVERITY_ORDER,
@@ -27,46 +30,6 @@ STATUSES: tuple[str, ...] = ("open", "acknowledged", "false_positive", "resolved
 MAX_PAGE_SIZE = 200
 DEFAULT_PAGE_SIZE = 50
 MAX_NOTE_CHARS = 2000
-_BUSY_TIMEOUT_SECONDS = 10
-
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS alerts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    created_at TEXT NOT NULL,
-    occurred_at TEXT,
-    severity TEXT NOT NULL CHECK (severity IN ('low', 'medium', 'high', 'critical')),
-    confidence INTEGER NOT NULL CHECK (confidence BETWEEN 0 AND 100),
-    category TEXT NOT NULL,
-    source TEXT NOT NULL,
-    asset TEXT,
-    title TEXT NOT NULL,
-    evidence TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'open'
-        CHECK (status IN ('open', 'acknowledged', 'false_positive', 'resolved')),
-    demo INTEGER NOT NULL DEFAULT 0 CHECK (demo IN (0, 1)),
-    fingerprint TEXT
-);
-CREATE INDEX IF NOT EXISTS alerts_created_at ON alerts (created_at);
-CREATE INDEX IF NOT EXISTS alerts_severity ON alerts (severity);
-CREATE TABLE IF NOT EXISTS alert_notes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    alert_id INTEGER NOT NULL REFERENCES alerts (id),
-    created_at TEXT NOT NULL,
-    text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 2000)
-);
-CREATE INDEX IF NOT EXISTS alert_notes_alert ON alert_notes (alert_id);
-CREATE TRIGGER IF NOT EXISTS alert_notes_no_update BEFORE UPDATE ON alert_notes
-BEGIN SELECT RAISE(ABORT, 'notes are append-only'); END;
-CREATE TRIGGER IF NOT EXISTS alert_notes_no_delete BEFORE DELETE ON alert_notes
-BEGIN SELECT RAISE(ABORT, 'notes are append-only'); END;
-"""
-
-# Created after the column is guaranteed to exist (databases from before de-duplication lack it).
-# Rows without a fingerprint (older duplicates that lost the backfill) are not constrained.
-_FINGERPRINT_INDEX = (
-    "CREATE UNIQUE INDEX IF NOT EXISTS alerts_fingerprint ON alerts (fingerprint)"
-    " WHERE fingerprint IS NOT NULL"
-)
 
 _SEVERITY_RANK_SQL = (
     "CASE severity "
@@ -74,9 +37,11 @@ _SEVERITY_RANK_SQL = (
     + " END"
 )
 _COLUMNS = (
-    "id, created_at, occurred_at, severity, confidence, category, source, asset, title, "
-    "evidence, status, demo"
+    "a.id, a.created_at, a.occurred_at, a.severity, a.confidence, a.category, a.source,"
+    " a.asset, a.title, a.evidence, a.status, a.demo, a.created_by_user_id, u.email"
+    " AS created_by_email"
 )
+_FROM = "FROM alerts a LEFT JOIN users u ON u.id = a.created_by_user_id"
 
 
 @dataclass(frozen=True)
@@ -84,6 +49,17 @@ class StoredNote:
     id: int
     created_at: datetime
     text: str
+    # Who wrote it. Both are None only for notes written before accounts existed.
+    author_user_id: int | None = None
+    author_email: str | None = None
+
+
+@dataclass(frozen=True)
+class StoredStatusChange:
+    status: str
+    changed_at: datetime
+    changed_by_user_id: int | None = None
+    changed_by_email: str | None = None
 
 
 @dataclass(frozen=True)
@@ -101,8 +77,13 @@ class StoredAlert:
     status: str
     # True when the alert came from labelled demo input, never from a real upload.
     demo: bool
-    # Analyst notes, oldest first; there is no author until accounts exist.
+    # Who uploaded the input that produced this alert. None for startup-seeded data.
+    created_by_user_id: int | None = None
+    created_by_email: str | None = None
+    # Analyst notes, oldest first.
     notes: tuple[StoredNote, ...] = ()
+    # Every status this alert has had, oldest first (including the initial `open`).
+    status_history: tuple[StoredStatusChange, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -196,7 +177,11 @@ def _evidence_from_json(text: str) -> tuple[Evidence, ...]:
     )
 
 
-def _alert_from_row(row: sqlite3.Row, notes: Sequence[StoredNote] = ()) -> StoredAlert:
+def _alert_from_row(
+    row: DictRow,
+    notes: Sequence[StoredNote] = (),
+    status_history: Sequence[StoredStatusChange] = (),
+) -> StoredAlert:
     occurred = row["occurred_at"]
     return StoredAlert(
         id=row["id"],
@@ -211,25 +196,63 @@ def _alert_from_row(row: sqlite3.Row, notes: Sequence[StoredNote] = ()) -> Store
         evidence=_evidence_from_json(row["evidence"]),
         status=row["status"],
         demo=bool(row["demo"]),
+        created_by_user_id=row["created_by_user_id"],
+        created_by_email=row["created_by_email"],
         notes=tuple(notes),
+        status_history=tuple(status_history),
     )
 
 
 def _notes_by_alert(
-    connection: sqlite3.Connection, alert_ids: Sequence[int]
+    connection: Connection[DictRow], alert_ids: Sequence[int]
 ) -> dict[int, list[StoredNote]]:
     """Notes for several alerts in one query, oldest first."""
     grouped: dict[int, list[StoredNote]] = {alert_id: [] for alert_id in alert_ids}
     if not alert_ids:
         return grouped
+    marks = ", ".join(["%s"] * len(alert_ids))
     rows = connection.execute(
-        "SELECT id, alert_id, created_at, text FROM alert_notes"
-        f" WHERE alert_id IN ({', '.join('?' * len(alert_ids))}) ORDER BY id",
+        "SELECT n.id, n.alert_id, n.created_at, n.text, n.author_user_id, u.email"
+        " AS author_email FROM alert_notes n LEFT JOIN users u ON u.id = n.author_user_id"
+        f" WHERE n.alert_id IN ({marks}) ORDER BY n.id",
         list(alert_ids),
     ).fetchall()
     for row in rows:
         grouped[row["alert_id"]].append(
-            StoredNote(row["id"], datetime.fromisoformat(row["created_at"]), row["text"])
+            StoredNote(
+                row["id"],
+                datetime.fromisoformat(row["created_at"]),
+                row["text"],
+                author_user_id=row["author_user_id"],
+                author_email=row["author_email"],
+            )
+        )
+    return grouped
+
+
+def _status_history_by_alert(
+    connection: Connection[DictRow], alert_ids: Sequence[int]
+) -> dict[int, list[StoredStatusChange]]:
+    """Status history for several alerts in one query, oldest first."""
+    grouped: dict[int, list[StoredStatusChange]] = {alert_id: [] for alert_id in alert_ids}
+    if not alert_ids:
+        return grouped
+    marks = ", ".join(["%s"] * len(alert_ids))
+    rows = connection.execute(
+        "SELECT h.alert_id, h.status, h.changed_at, h.changed_by_user_id, u.email"
+        " AS changed_by_email FROM alert_status_history h"
+        " LEFT JOIN users u ON u.id = h.changed_by_user_id"
+        f" WHERE h.alert_id IN ({marks}) ORDER BY h.id",
+        list(alert_ids),
+    ).fetchall()
+    for row in rows:
+        grouped[row["alert_id"]].append(
+            StoredStatusChange(
+                status=row["status"],
+                changed_at=datetime.fromisoformat(row["changed_at"]),
+                changed_by_user_id=row["changed_by_user_id"],
+                changed_by_email=row["changed_by_email"],
+            )
         )
     return grouped
 
@@ -238,19 +261,20 @@ def _where(criteria: AlertFilter) -> tuple[str, list[object]]:
     clauses: list[str] = []
     params: list[object] = []
     for column, values in (
-        ("severity", [v.value for v in criteria.severities]),
-        ("category", [v.value for v in criteria.categories]),
-        ("status", list(criteria.statuses)),
+        ("a.severity", [v.value for v in criteria.severities]),
+        ("a.category", [v.value for v in criteria.categories]),
+        ("a.status", list(criteria.statuses)),
     ):
         if values:
-            clauses.append(f"{column} IN ({', '.join('?' * len(values))})")
+            marks = ", ".join(["%s"] * len(values))
+            clauses.append(f"{column} IN ({marks})")
             params.extend(values)
     simple = (
-        ("source = ?", criteria.source),
-        ("created_at >= ?", _iso(criteria.created_from) if criteria.created_from else None),
-        ("created_at <= ?", _iso(criteria.created_to) if criteria.created_to else None),
-        ("confidence >= ?", criteria.min_confidence),
-        ("demo = ?", None if criteria.demo is None else int(criteria.demo)),
+        ("a.source = %s", criteria.source),
+        ("a.created_at >= %s", _iso(criteria.created_from) if criteria.created_from else None),
+        ("a.created_at <= %s", _iso(criteria.created_to) if criteria.created_to else None),
+        ("a.confidence >= %s", criteria.min_confidence),
+        ("a.demo = %s", None if criteria.demo is None else criteria.demo),
     )
     for clause, value in simple:
         if value is not None:
@@ -259,103 +283,110 @@ def _where(criteria: AlertFilter) -> tuple[str, list[object]]:
     return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
 
 
-class AlertStore:
-    def __init__(self, path: Path) -> None:
-        self._path = path
-        if path.parent != Path():
-            path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
-            connection.executescript(_SCHEMA)
-            self._add_fingerprints(connection)
+# Rows per multi-row INSERT: 12 parameters each, well inside Postgres's 65,535 limit.
+_INSERT_CHUNK = 500
 
-    @staticmethod
-    def _add_fingerprints(connection: sqlite3.Connection) -> None:
-        """Upgrades a database made before de-duplication; a no-op on current ones.
 
-        Existing alerts are fingerprinted oldest first, so the earliest copy of a
-        repeated alert is the one later repeats match. Older duplicates are kept.
-        """
-        columns = {row["name"] for row in connection.execute("PRAGMA table_info(alerts)")}
-        if "fingerprint" not in columns:
-            connection.execute("ALTER TABLE alerts ADD COLUMN fingerprint TEXT")
-        connection.execute(_FINGERPRINT_INDEX)
-        pending = connection.execute(
-            "SELECT id, category, source, asset, title, occurred_at, severity, confidence,"
-            " evidence, demo FROM alerts WHERE fingerprint IS NULL ORDER BY id"
+def _ids_by_fingerprint(connection: Connection[DictRow], fingerprints: list[str]) -> dict[str, int]:
+    """Ids of already-stored alerts for these fingerprints, in one query."""
+    if not fingerprints:
+        return {}
+    found = connection.execute(
+        "SELECT id, fingerprint FROM alerts WHERE fingerprint = ANY(%s)", (fingerprints,)
+    ).fetchall()
+    return {row["fingerprint"]: row["id"] for row in found}
+
+
+def _insert_alerts(
+    connection: Connection[DictRow],
+    rows: list[tuple[object, ...]],
+    created: str,
+    user_id: int | None,
+) -> dict[str, int]:
+    """Inserts new alerts and their opening status entry with multi-row statements.
+
+    One round trip per chunk instead of several per alert: against a networked
+    database that is what keeps seeding and large uploads fast. Returns the new ids
+    keyed by fingerprint.
+    """
+    new_ids: dict[str, int] = {}
+    for start in range(0, len(rows), _INSERT_CHUNK):
+        chunk = rows[start : start + _INSERT_CHUNK]
+        marks = ", ".join(["(" + ", ".join(["%s"] * 12) + ", 'open')"] * len(chunk))
+        returned = connection.execute(
+            "INSERT INTO alerts (created_at, occurred_at, severity, confidence, category,"
+            " source, asset, title, evidence, demo, fingerprint, created_by_user_id, status)"
+            f" VALUES {marks} RETURNING id, fingerprint",
+            [value for params in chunk for value in params],
         ).fetchall()
-        for row in pending:
-            fingerprint = _fingerprint(
-                category=row["category"],
-                source=row["source"],
-                asset=row["asset"],
-                title=row["title"],
-                occurred_at=row["occurred_at"],
-                severity=row["severity"],
-                confidence=row["confidence"],
-                evidence=row["evidence"],
-                demo=bool(row["demo"]),
-            )
-            connection.execute(
-                "UPDATE alerts SET fingerprint = ? WHERE id = ? AND NOT EXISTS"
-                " (SELECT 1 FROM alerts WHERE fingerprint = ?)",
-                (fingerprint, row["id"], fingerprint),
-            )
+        if len(returned) != len(chunk):
+            raise RuntimeError("the database did not return an id for every new alert")
+        new_ids.update({row["fingerprint"]: row["id"] for row in returned})
+        history = ", ".join(["(%s, 'open', %s, %s)"] * len(returned))
+        connection.execute(
+            "INSERT INTO alert_status_history (alert_id, status, changed_by_user_id, changed_at)"
+            f" VALUES {history}",
+            [value for row in returned for value in (row["id"], user_id, created)],
+        )
+    return new_ids
+
+
+class AlertStore:
+    def __init__(self, pool: ConnectionPool[DictRow]) -> None:
+        self._pool = pool
 
     @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self._path, timeout=_BUSY_TIMEOUT_SECONDS)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        try:
-            with connection:  # commits on success, rolls back on error
-                yield connection
-        finally:
-            connection.close()
+    def _connect(self) -> Iterator[Connection[DictRow]]:
+        with self._pool.connection() as connection:
+            yield connection
 
     def add_many(
-        self, candidates: Sequence[AlertCandidate], *, demo: bool, now: datetime | None = None
+        self,
+        candidates: Sequence[AlertCandidate],
+        *,
+        demo: bool,
+        now: datetime | None = None,
+        created_by_user_id: int | None = None,
     ) -> list[StoredAlert]:
         """Stores candidates, skipping repeats; returns the stored alert for each."""
-        return self.ingest(candidates, demo=demo, now=now).alerts
+        return self.ingest(
+            candidates, demo=demo, now=now, created_by_user_id=created_by_user_id
+        ).alerts
 
     def ingest(
-        self, candidates: Sequence[AlertCandidate], *, demo: bool, now: datetime | None = None
+        self,
+        candidates: Sequence[AlertCandidate],
+        *,
+        demo: bool,
+        now: datetime | None = None,
+        created_by_user_id: int | None = None,
     ) -> IngestOutcome:
         """Stores every new candidate in one transaction, stamped with the detection time.
 
         A candidate whose content matches an alert already stored (same fingerprint) is
         not stored again: the existing alert, with its status and notes, is returned
-        and counted as a duplicate.
+        and counted as a duplicate. `created_by_user_id` is the uploader; None for
+        startup-seeded data.
         """
         created = _iso(now or datetime.now(UTC))
-        duplicates = 0
-        ids: list[int] = []
-        with self._connect() as connection:
-            for candidate in candidates:
-                occurred = _iso(candidate.occurred_at) if candidate.occurred_at else None
-                evidence = _evidence_json(candidate.evidence)
-                fingerprint = _fingerprint(
-                    category=candidate.category.value,
-                    source=candidate.source,
-                    asset=candidate.asset,
-                    title=candidate.title,
-                    occurred_at=occurred,
-                    severity=candidate.severity.value,
-                    confidence=candidate.confidence,
-                    evidence=evidence,
-                    demo=demo,
-                )
-                existing = connection.execute(
-                    "SELECT id FROM alerts WHERE fingerprint = ?", (fingerprint,)
-                ).fetchone()
-                if existing is not None:
-                    duplicates += 1
-                    ids.append(existing["id"])
-                    continue
-                cursor = connection.execute(
-                    "INSERT INTO alerts (created_at, occurred_at, severity, confidence,"
-                    " category, source, asset, title, evidence, demo, fingerprint)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        rows: list[tuple[str, tuple[object, ...]]] = []
+        for candidate in candidates:
+            occurred = _iso(candidate.occurred_at) if candidate.occurred_at else None
+            evidence = _evidence_json(candidate.evidence)
+            fingerprint = _fingerprint(
+                category=candidate.category.value,
+                source=candidate.source,
+                asset=candidate.asset,
+                title=candidate.title,
+                occurred_at=occurred,
+                severity=candidate.severity.value,
+                confidence=candidate.confidence,
+                evidence=evidence,
+                demo=demo,
+            )
+            rows.append(
+                (
+                    fingerprint,
                     (
                         created,
                         occurred,
@@ -366,32 +397,54 @@ class AlertStore:
                         candidate.asset,
                         candidate.title,
                         evidence,
-                        int(demo),
+                        demo,
                         fingerprint,
+                        created_by_user_id,
                     ),
                 )
-                if cursor.lastrowid is None:
-                    raise RuntimeError("the database did not return an id for a new alert")
-                ids.append(cursor.lastrowid)
-            alerts = [
-                alert
-                for alert in (self._load(connection, alert_id) for alert_id in ids)
-                if alert is not None
-            ]
-        return IngestOutcome(alerts=alerts, duplicates=duplicates)
+            )
+        with self._connect() as connection:
+            ids_by_fingerprint = _ids_by_fingerprint(connection, [key for key, _ in rows])
+            fresh: dict[str, tuple[object, ...]] = {}
+            for key, params in rows:
+                if key not in ids_by_fingerprint and key not in fresh:
+                    fresh[key] = params
+            ids_by_fingerprint.update(
+                _insert_alerts(connection, list(fresh.values()), created, created_by_user_id)
+            )
+            ids = [ids_by_fingerprint[key] for key, _ in rows]
+            alerts = self._load_many(connection, ids)
+        return IngestOutcome(alerts=alerts, duplicates=len(rows) - len(fresh))
+
+    def _load_many(self, connection: Connection[DictRow], ids: Sequence[int]) -> list[StoredAlert]:
+        """The stored alert for each id (repeats kept, order kept), in three queries."""
+        unique = list(dict.fromkeys(ids))
+        if not unique:
+            return []
+        rows = connection.execute(
+            f"SELECT {_COLUMNS} {_FROM} WHERE a.id = ANY(%s)", (unique,)
+        ).fetchall()
+        notes = _notes_by_alert(connection, unique)
+        history = _status_history_by_alert(connection, unique)
+        by_id = {
+            row["id"]: _alert_from_row(row, notes[row["id"]], history[row["id"]]) for row in rows
+        }
+        return [by_id[alert_id] for alert_id in ids if alert_id in by_id]
 
     def get(self, alert_id: int) -> StoredAlert | None:
         with self._connect() as connection:
             return self._load(connection, alert_id)
 
     @staticmethod
-    def _load(connection: sqlite3.Connection, alert_id: int) -> StoredAlert | None:
+    def _load(connection: Connection[DictRow], alert_id: int) -> StoredAlert | None:
         row = connection.execute(
-            f"SELECT {_COLUMNS} FROM alerts WHERE id = ?", (alert_id,)
+            f"SELECT {_COLUMNS} {_FROM} WHERE a.id = %s", (alert_id,)
         ).fetchone()
         if row is None:
             return None
-        return _alert_from_row(row, _notes_by_alert(connection, [alert_id])[alert_id])
+        notes = _notes_by_alert(connection, [alert_id])[alert_id]
+        history = _status_history_by_alert(connection, [alert_id])[alert_id]
+        return _alert_from_row(row, notes, history)
 
     def update(
         self,
@@ -400,12 +453,15 @@ class AlertStore:
         status: str | None = None,
         note: str | None = None,
         now: datetime | None = None,
+        actor_user_id: int | None = None,
     ) -> StoredAlert | None:
         """Sets the status and/or appends a note in one transaction.
 
-        Any status can follow any other, so a mistaken change can be undone. Returns
-        None when the alert does not exist; raises ValueError for an unknown status
-        or a note that is empty or too long.
+        Any status can follow any other, so a mistaken change can be undone. Each
+        status change is recorded in `alert_status_history` with who made it, and a
+        note records its author, both via `actor_user_id` (the logged-in caller).
+        Returns None when the alert does not exist; raises ValueError for an unknown
+        status or a note that is empty or too long.
         """
         if status is not None and status not in STATUSES:
             raise ValueError(f"status must be one of {', '.join(STATUSES)}")
@@ -415,16 +471,25 @@ class AlertStore:
         stamp = _iso(now or datetime.now(UTC))
         with self._connect() as connection:
             if (
-                connection.execute("SELECT 1 FROM alerts WHERE id = ?", (alert_id,)).fetchone()
+                connection.execute("SELECT 1 FROM alerts WHERE id = %s", (alert_id,)).fetchone()
                 is None
             ):
                 return None
             if status is not None:
-                connection.execute("UPDATE alerts SET status = ? WHERE id = ?", (status, alert_id))
+                connection.execute(
+                    "UPDATE alerts SET status = %s WHERE id = %s", (status, alert_id)
+                )
+                connection.execute(
+                    "INSERT INTO alert_status_history"
+                    " (alert_id, status, changed_by_user_id, changed_at)"
+                    " VALUES (%s, %s, %s, %s)",
+                    (alert_id, status, actor_user_id, stamp),
+                )
             if text is not None:
                 connection.execute(
-                    "INSERT INTO alert_notes (alert_id, created_at, text) VALUES (?, ?, ?)",
-                    (alert_id, stamp, text),
+                    "INSERT INTO alert_notes (alert_id, created_at, text, author_user_id)"
+                    " VALUES (%s, %s, %s, %s)",
+                    (alert_id, stamp, text, actor_user_id),
                 )
             return self._load(connection, alert_id)
 
@@ -432,16 +497,21 @@ class AlertStore:
         """One page of matching alerts and the total number matching."""
         where, params = _where(criteria)
         order = (
-            "created_at DESC, id DESC"
+            "a.created_at DESC, a.id DESC"
             if criteria.newest_first
-            else f"{_SEVERITY_RANK_SQL} DESC, created_at DESC, id DESC"
+            else f"{_SEVERITY_RANK_SQL.replace('severity', 'a.severity')} DESC,"
+            " a.created_at DESC, a.id DESC"
         )
         limit = max(1, min(criteria.limit, MAX_PAGE_SIZE))
         with self._connect() as connection:
-            total = connection.execute(f"SELECT COUNT(*) FROM alerts{where}", params).fetchone()[0]
+            total = connection.execute(
+                f"SELECT COUNT(*) AS n FROM alerts a{where}", params
+            ).fetchone()["n"]
             rows = connection.execute(
-                f"SELECT {_COLUMNS} FROM alerts{where} ORDER BY {order} LIMIT ? OFFSET ?",
+                f"SELECT {_COLUMNS} {_FROM}{where} ORDER BY {order} LIMIT %s OFFSET %s",
                 [*params, limit, max(0, criteria.offset)],
             ).fetchall()
-            notes = _notes_by_alert(connection, [row["id"] for row in rows])
-        return [_alert_from_row(row, notes[row["id"]]) for row in rows], total
+            ids = [row["id"] for row in rows]
+            notes = _notes_by_alert(connection, ids)
+            history = _status_history_by_alert(connection, ids)
+        return [_alert_from_row(row, notes[row["id"]], history[row["id"]]) for row in rows], total

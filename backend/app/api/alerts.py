@@ -15,6 +15,7 @@ from app.api.network import ScoreRequest
 from app.api.network import served_model as served_network_model
 from app.api.phishing import served_model as served_phishing_model
 from app.core.config import Settings, get_settings
+from app.core.db import get_pool
 from app.core.errors import AppError
 from app.core.responses import Envelope, ok
 from app.core.writeguard import require_write_token
@@ -140,7 +141,7 @@ def alert_store(request: Request, settings: Settings) -> AlertStore:
         with _state_lock:
             store = getattr(state, _STORE_STATE_KEY, None)
             if store is None:
-                store = AlertStore(settings.sqlite_path)
+                store = AlertStore(get_pool(settings.database_url))
                 setattr(state, _STORE_STATE_KEY, store)
     return store
 
@@ -168,7 +169,7 @@ def _anomaly_model(request: Request, settings: Settings) -> LoadedModel:
 
 def _intel(settings: Settings) -> ThreatIntel:
     """Threat-intelligence lookups backed by the cache in the alert database."""
-    return ThreatIntel(IntelStore(settings.sqlite_path))
+    return ThreatIntel(IntelStore(get_pool(settings.database_url)))
 
 
 def _store_alerts(

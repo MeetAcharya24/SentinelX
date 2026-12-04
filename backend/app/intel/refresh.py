@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from app.core.config import Settings, get_settings
+from app.core.db import get_pool
 from app.core.logging import configure_logging
 from app.intel.feeds import (
     FEODO_SOURCE,
@@ -130,7 +131,7 @@ def refresh_all(
 
 def run(settings: Settings, *, force: bool = False, fetch: Fetcher = http_fetch) -> int:
     """Refreshes using the configured database and key; the exit code is 1 if a feed failed."""
-    store = IntelStore(settings.sqlite_path)
+    store = IntelStore(get_pool(settings.database_url))
     key = settings.threatfox_api_key.get_secret_value() if settings.threatfox_api_key else None
     results = refresh_all(store, threatfox_key=key, fetch=fetch, force=force)
     for result in results:

@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 import pandas as pd
 
 from app.core.config import REPO_ROOT, Settings, get_settings
+from app.core.db import get_pool
 from app.detection.pipeline import alerts_from_flows, alerts_from_log
 from app.detection.watchlist import load_watchlist
 from app.ingestion.logs import LogFormat, parse_log
@@ -63,8 +64,9 @@ def seed_demo_intel(store: IntelStore, *, now: datetime | None = None) -> None:
 
 def seed(settings: Settings) -> tuple[int, int]:
     """Stores the demo alerts and returns (log alerts, flow alerts) now on file for them."""
-    store = AlertStore(settings.sqlite_path)
-    intel_store = IntelStore(settings.sqlite_path)
+    pool = get_pool(settings.database_url)
+    store = AlertStore(pool)
+    intel_store = IntelStore(pool)
     seed_demo_intel(intel_store)
     intel = ThreatIntel(intel_store)
 

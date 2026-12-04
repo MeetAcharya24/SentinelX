@@ -1,11 +1,13 @@
-"""SQLite alert persistence: round trip, filters, ordering and paging."""
+"""Postgres alert persistence: round trip, filters, ordering and paging."""
 
-from contextlib import closing
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
+import psycopg
 import pytest
 
+from app.core.config import Settings
+from app.core.db import get_pool
 from app.detection.alerts import (
     AlertCandidate,
     AlertCategory,
@@ -41,8 +43,8 @@ def _candidate(
 
 
 @pytest.fixture
-def store(tmp_path: Path) -> AlertStore:
-    return AlertStore(tmp_path / "alerts.db")
+def store(make_settings: Callable[..., Settings]) -> AlertStore:
+    return AlertStore(get_pool(make_settings().database_url))
 
 
 def test_an_alert_round_trips_with_its_evidence_and_timestamps(store: AlertStore) -> None:
@@ -61,11 +63,14 @@ def test_an_alert_round_trips_with_its_evidence_and_timestamps(store: AlertStore
     assert loaded.evidence[1].value is None
 
 
-def test_alerts_survive_reopening_the_database(tmp_path: Path) -> None:
-    path = tmp_path / "nested" / "alerts.db"
-    AlertStore(path).add_many([_candidate()], demo=True)
+def test_alerts_are_visible_to_a_second_store_on_the_same_database(
+    store: AlertStore, make_settings: Callable[..., Settings]
+) -> None:
+    """Two store instances sharing a database see each other's writes immediately."""
+    store.add_many([_candidate()], demo=True)
 
-    [reloaded], total = AlertStore(path).query(AlertFilter())
+    other = AlertStore(get_pool(make_settings().database_url))
+    [reloaded], total = other.query(AlertFilter())
 
     assert total == 1
     assert reloaded.demo is True
@@ -151,17 +156,13 @@ def test_filter_values_are_bound_not_interpolated(populated: AlertStore) -> None
 
 
 def test_the_database_rejects_an_out_of_range_confidence(store: AlertStore) -> None:
-    import sqlite3
-
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(psycopg.errors.CheckViolation):
         store.add_many([_candidate(confidence=101)], demo=False)
     assert store.query(AlertFilter())[1] == 0
 
 
 def test_a_failed_batch_stores_nothing(store: AlertStore) -> None:
-    import sqlite3
-
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(psycopg.errors.CheckViolation):
         store.add_many([_candidate(), _candidate(confidence=-1)], demo=False)
 
     assert store.query(AlertFilter())[1] == 0
@@ -224,27 +225,3 @@ def test_demo_and_real_copies_of_the_same_alert_are_not_merged(store: AlertStore
 
     assert outcome.duplicates == 0
     assert store.query(AlertFilter())[1] == 2
-
-
-def test_a_database_from_before_de_duplication_is_upgraded_and_matches_repeats(
-    tmp_path: Path,
-) -> None:
-    import sqlite3
-
-    path = tmp_path / "old.db"
-    current = AlertStore(path)
-    current.add_many([_candidate()], demo=False, now=NOW)
-    with closing(sqlite3.connect(path)) as connection, connection:  # rebuild the pre-upgrade shape
-        connection.execute("DROP INDEX alerts_fingerprint")
-        connection.execute("ALTER TABLE alerts DROP COLUMN fingerprint")
-        connection.execute(
-            "INSERT INTO alerts (created_at, occurred_at, severity, confidence, category, source,"
-            " asset, title, evidence, status, demo) SELECT created_at, occurred_at, severity,"
-            " confidence, category, source, asset, title, evidence, status, demo FROM alerts"
-        )  # an exact duplicate left by the old behaviour
-
-    upgraded = AlertStore(path)
-    outcome = upgraded.ingest([_candidate()], demo=False, now=NOW)
-
-    assert outcome.duplicates == 1
-    assert upgraded.query(AlertFilter())[1] == 2  # old duplicates are kept, not deleted
