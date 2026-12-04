@@ -341,3 +341,34 @@ Run in a real browser against the deployed pair, and with `curl` for the HTTP-le
 **Test suite:** `TEST_DATABASE_URL` still points at a pooler host. The tests run on one connection inside one transaction, so the concern does not apply, but the direct form is equally valid there.
 **Correction to an earlier assumption:** the app uses `psycopg_pool`, not SQLAlchemy; there is no ORM in the project.
 
+
+---
+
+## Phase 8 — Accounts, sessions and the upload policy (2026-12-04)
+
+### Real accounts replace the shared write token
+**Decision:** `DEMO_WRITE_TOKEN` is retired everywhere (code, settings, tests, docs, the web client, the Render and Vercel settings). Writes need a logged-in account: `POST /analyze/{network,logs,phishing}`, `PATCH /alerts/{id}` and `POST /alerts/{id}/analysis/refresh`. Reads, `/health` and the three stateless scoring endpoints stay open. This is the trigger the Phase 7 entry named: "the demo needs the web UI to write (then it needs real accounts, not this token)".
+**Why:** the token shipped inside the web bundle, so it was friction, not access control, and it could never say who did something. Accounts give the one thing the demo lacked: an actor on every change.
+
+### How accounts work, and why these choices
+- **Self-serve signup, no email verification, no roles.** There is no free, dependency-light way to send mail inside the zero-budget rule, and the brief asks for a shared workspace, not an approval workflow. Cost: open signup (THREAT_MODEL.md finding 12).
+- **bcrypt, cost 12, the library directly.** Passwords are 10 to 72 bytes; longer ones are refused rather than truncated, because bcrypt ignores everything past byte 72 and a silent cut would let two different passwords match.
+- **One signed session token (JWT, HS256), 14 days, no refresh.** Simplest thing that makes "expired token" a testable state. The key is `JWT_SECRET` (at least 32 characters), required at startup in production, never committed. Cost: no revocation (finding 10).
+- **An httpOnly cookie, not browser storage,** so a script on the page cannot read the credential. The site (Vercel) and the API (Render) are different origins, so in production the cookie is `Secure; SameSite=None`, CORS allows credentials for the explicit origin list only, and the web client sends `credentials: "include"`. Locally both sit on localhost and the cookie is `SameSite=Lax`.
+- **A forgery defence is needed because of `SameSite=None`.** Protected state-changing requests are refused unless their `Origin` is in `CORS_ORIGINS` (or absent, which only non-browser clients produce). Chosen over a CSRF token because there is no server-rendered form to carry one and every write is a `fetch` from a known origin.
+- **Login pauses after five wrong passwords** for that address and email together for 15 minutes; unknown email and wrong password are indistinguishable in message and cost. In memory and per process, like the request limiter.
+- **Authorship is shown only to people who are logged in.** Visitors see "a signed-in user" instead of an email address, so browsing the public demo never publishes anyone's address. Seeded demo data has no uploader.
+- **A real audit trail for status changes.** The Phase 5 entry on the investigation workflow flagged "status history is not kept" to be revisited "when accounts exist"; it is now `alert_status_history`, append-only by database trigger, one row at creation and one per change, with who and when.
+- **`GET /alerts/{id}/analysis` stays public.** Public visitors browse everything read-only; only the explicit regenerate needs a login. The hosted-quota exposure this leaves is the one already recorded (finding 4).
+
+### New-log upload: open to any logged-in user, with a per-user cap
+**Question:** persistence removes the old safety net (the demo used to wipe itself every restart), so should uploading stay open to any logged-in user or be restricted further?
+**Decision:** it stays open to **any logged-in user**, capped at **20 uploads per user per hour** (`UPLOADS_PER_USER_PER_HOUR`, 0 turns it off), on top of the existing 1 MiB body limit, the per-address request limiter, and content de-duplication. There is no elevated "uploader" role.
+**Why:**
+1. The brief is a shared workspace. Letting only some accounts feed data in would create exactly the tiers the project chose not to build, and the demo's purpose is that a visitor can try the product end to end.
+2. Uploads are accountable now: every alert records `created_by_user_id`, so an abusive account is identifiable, which the token never allowed.
+3. The cost of one upload is bounded: at most 1 MiB, parsed as data (never executed or fetched), identical alerts stored once, rendered only through React's escaping. 20 an hour per account bounds a single account's growth.
+4. A restriction we cannot enforce well would be worse than an honest limit: with open signup, a role gate is only as strong as the signup form.
+**What it does not solve, plainly:** account farming multiplies the allowance, stored text now stays public, storage is finite, and there is no delete or moderation tool; the operator cleans up with SQL (THREAT_MODEL.md findings 12 and 13).
+**Revisit when:** the database passes about half its free storage, an abusive upload is found, or signup is farmed. The next steps, in order: a per-address signup cap, email verification, then a delete-account and delete-alert admin route.
+**Checked:** automated tests cover signup, login, wrong password, unknown email, the login pause, expired, forged and unsigned tokens, every protected route refusing a visitor, the cross-origin refusal, authorship in both viewer modes, and the per-user upload cap.

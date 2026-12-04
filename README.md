@@ -12,15 +12,18 @@ the evidence behind each finding.
 
 **About this demo.** Everything on it is synthetic and labelled as demo data: a
 hand-written sample log, 60 generated network flows and a two-entry demo blocklist.
-Nothing real is loaded. It is fully interactive (mark false positives, add notes, run
-the analyst), and it **resets**: the free hosting tier keeps no files across a restart,
-redeploy or idle spin-down, so your changes disappear and the demo reopens in its
-starting state. The server sleeps after about 15 idle minutes and the first visit afterwards waits
-roughly a minute while it wakes (measured: 53 seconds). The demo's write token ships inside the web page, so it deters
-casual abuse and is not security; requests are also rate limited. The real abuse.ch
+Nothing real is loaded. Browsing is open to everyone. To upload a log, change an
+alert's status, add a note or regenerate the AI explanation you create a free account
+(no email is sent or checked, so use a password you use nowhere else); everyone shares
+one workspace and each note and status change shows who made it. **Stored data now
+persists** (it lives in a Postgres database, not on the host's disk), so what you add
+stays: please do not upload anything real or offensive. The server sleeps after about
+15 idle minutes and the first visit afterwards waits roughly a minute while it wakes
+(measured: 53 seconds). Requests are rate limited, and each user may upload 20 files an
+hour. The real abuse.ch
 feeds are refreshed at startup, but the demo's alerts use documentation addresses no
 feed lists, so one synthetic, clearly labelled "demo-only" intel entry is added to show
-how a threat-intelligence match appears. Details: [DECISIONS.md](DECISIONS.md) (Phase 7).
+how a threat-intelligence match appears. Details: [DECISIONS.md](DECISIONS.md) (Phases 7 and 8).
 
 > **Project status:** feature-complete through deployment; see [Roadmap](#roadmap).
 
@@ -38,7 +41,7 @@ how a threat-intelligence match appears. Details: [DECISIONS.md](DECISIONS.md) (
 ## Architecture
 
 ```
-Next.js web client  <── REST/JSON ──>  FastAPI service  ──>  SQLite + model artifacts
+Next.js web client  <── REST/JSON ──>  FastAPI service  ──>  Neon Postgres + model artifacts
 ```
 
 | Path | Contents |
@@ -59,7 +62,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for data flow and API boundary rules.
 - **Frontend:** Next.js, TypeScript, Tailwind CSS, shadcn/ui
 - **Backend:** Python, FastAPI, Pydantic
 - **Data and ML:** pandas, scikit-learn
-- **Storage:** SQLite
+- **Storage:** PostgreSQL (Neon free tier), psycopg with a connection pool
+- **Auth:** bcrypt password hashes, signed session tokens in an httpOnly cookie
 - **Tests:** pytest, Vitest, Testing Library
 
 ## Local setup
@@ -273,8 +277,8 @@ split. `phishing3.mbox` is not used.
 Alerts combine the detectors into one stored, filterable list. Retrain with
 `python -m app.ml.train` first: it now also saves the Isolation Forest next to
 the Random Forest (`backend/artifacts/network/isolation_forest/`), and the
-network endpoint answers `503` until it exists. Alerts are written to the SQLite
-file named by `DATABASE_URL`.
+network endpoint answers `503` until it exists. Alerts are written to the
+Postgres database named by `DATABASE_URL`.
 
 | Endpoint | Input | Alert rules |
 |---|---|---|
@@ -363,7 +367,7 @@ python -m app.intel.refresh --force    # manual run that ignores the schedule
 
 Run it from a scheduler about every six hours. The schedule is enforced in the
 job: a feed refreshed in the last six hours is skipped, and a feed whose last
-attempt failed is not retried for an hour. The cache is two SQLite tables in the
+attempt failed is not retried for an hour. The cache is two Postgres tables in the
 alert database (`threat_intel_iocs`, `threat_intel_feeds`; see
 `DATA_DICTIONARY.md`). When a stored alert's source address (logs) or an email's
 sender domain, link hosts, link addresses or link URLs match a cached indicator,
@@ -393,30 +397,35 @@ Every endpoint except `/health` is rate limited per client (120 requests a minut
 burst 40, a POST costs 5). Over the limit the API answers `429` with a
 `Retry-After` header.
 
-### 11. Write protection for a deployed instance
+### 11. Accounts and write protection
 
-A public instance should not let strangers store alerts, change their status or
-spend the hosted analyst's quota. Set `DEMO_WRITE_TOKEN` (at least 16 characters; the
-API refuses to start with a shorter one) and these routes then need a matching
-`X-Demo-Write-Token` header, or they answer `403` with the code `write_protected`:
+Reading is open. Everything that stores data or spends the hosted analyst's quota needs
+a logged-in account:
 
 - `POST /api/v1/analyze/network`, `/analyze/logs`, `/analyze/phishing`
 - `PATCH /api/v1/alerts/{id}`
 - `POST /api/v1/alerts/{id}/analysis/refresh`
 
+Without a session they answer `401` with the code `not_authenticated`. Accounts are
+self-serve: `POST /api/v1/auth/signup` and `/auth/login` (JSON `email` and `password`;
+the password must be 10 to 72 bytes), `POST /auth/logout`, and `GET /auth/me`, which
+answers `null` for a visitor. A login sets an httpOnly session cookie valid for 14 days;
+passwords are stored only as bcrypt hashes. Five wrong passwords for one email from one
+address pause that login for 15 minutes, and each user may upload 20 files an hour.
+
 ```bash
-curl -X POST "http://localhost:8000/api/v1/analyze/logs?demo=true"   -H "content-type: text/csv" -H "X-Demo-Write-Token: $DEMO_WRITE_TOKEN"   --data-binary @samples/demo_security_log.csv
+curl -c jar.txt -X POST http://localhost:8000/api/v1/auth/signup \
+  -H "content-type: application/json" \
+  -d '{"email":"you@example.com","password":"a long passphrase"}'
+curl -b jar.txt -X POST "http://localhost:8000/api/v1/analyze/logs?demo=true" \
+  -H "content-type: text/csv" --data-binary @samples/demo_security_log.csv
 ```
 
-Reads, `/health`, and the side-effect-free scoring endpoints (`/network/score`,
-`/phishing/classify`, `/logs/validate`) stay open and are only rate limited. With the
-variable unset, which is the default locally and in tests, nothing is checked. The
-web client sends the token only if `NEXT_PUBLIC_DEMO_WRITE_TOKEN` was set when it was
-built, which makes it visible to every visitor: the public demo does this on purpose
-(a working demo is the point), so there it is friction, not access control. Without it
-a protected instance refuses the UI's upload, status and note actions with the API's
-message. This is one shared secret, not user accounts: see
-[THREAT_MODEL.md](THREAT_MODEL.md) for what it does and does not cover.
+`/health` and the side-effect-free scoring endpoints (`/network/score`,
+`/phishing/classify`, `/logs/validate`) stay open and are only rate limited. Every note,
+status change and upload records who made it; logged-in viewers see the email, visitors
+see "a signed-in user". The workspace is shared: any account can act on any alert. See
+[THREAT_MODEL.md](THREAT_MODEL.md) for what this does and does not cover.
 
 ### 12. Deploying (what the demo uses)
 
@@ -426,11 +435,11 @@ message. This is one shared secret, not user accounts: see
   check `/health`. The trained models are committed under `backend/artifacts/`; the raw
   datasets never are. Environment: `APP_ENV=production`, `DATABASE_URL`,
   `TRUST_PROXY_HEADERS=true`, `CORS_ORIGINS` (the exact frontend origin), and the secrets
-  `GROQ_API_KEY`, `THREATFOX_API_KEY`, `DEMO_WRITE_TOKEN`, set in the host's dashboard,
-  never in the repository.
-- **Frontend (Vercel, root `frontend/`):** `NEXT_PUBLIC_API_BASE_URL` (the backend URL) and
-  `NEXT_PUBLIC_DEMO_WRITE_TOKEN` (the same value as the backend's token) are set before
-  the build, because Next.js compiles them in.
+  `DATABASE_URL`, `JWT_SECRET`, `GROQ_API_KEY`, `THREATFOX_API_KEY`, set in the host's
+  dashboard, never in the repository.
+- **Frontend (Vercel, root `frontend/`):** `NEXT_PUBLIC_API_BASE_URL` (the backend URL) is
+  set before the build, because Next.js compiles it in. There is no token in the web
+  bundle: logins use an httpOnly cookie.
 - **Keep it to one instance:** the rate limiter and the analyst budget are per process.
 
 ### Interface
@@ -463,7 +472,8 @@ npm run build
 | Variable | Default | Purpose |
 |---|---|---|
 | `APP_ENV` | `development` | `development`, `test`, or `production` |
-| `DATABASE_URL` | `sqlite:///./sentinelx.db` | SQLite database location |
+| `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5432/sentinelx` | Postgres connection string. On Neon use the direct host, not the `-pooler` one (DECISIONS.md, Phase 8) |
+| `TEST_DATABASE_URL` | _(none)_ | A separate Postgres database the test suite uses; it is emptied before the run, so never point it at real data. Read from `.env` or the environment |
 | `LOG_LEVEL` | `info` | Backend log level |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated origins allowed to call the API |
 | `MAX_REQUEST_BYTES` | `1048576` | Largest request body the API accepts |
@@ -477,7 +487,11 @@ npm run build
 | `ANALYST_CALLS_PER_MINUTE` / `ANALYST_CALLS_PER_DAY` | `3` / `50` | Local ceiling on hosted analyst calls |
 | `RATE_LIMIT_PER_MINUTE` / `RATE_LIMIT_BURST` | `120` / `40` | Per-client request limit (0 turns it off); a POST costs 5 |
 | `TRUST_PROXY_HEADERS` | `false` | Key clients by the last `X-Forwarded-For` entry; only behind a trusted proxy |
-| `DEMO_WRITE_TOKEN` | _(blank)_ | Optional shared secret; when set, the mutating and analyst-refresh routes need it in `X-Demo-Write-Token` (min. 16 characters) |
+| `JWT_SECRET` | _(blank)_ | Signs session tokens (min. 32 characters). Required when `APP_ENV=production`; elsewhere a blank value becomes a random key that lasts until the server restarts |
+| `SESSION_TTL_DAYS` | `14` | How long a login lasts; there is no refresh |
+| `UPLOADS_PER_USER_PER_HOUR` | `20` | Uploads one user may make an hour (0 turns the cap off) |
+| `LOGIN_FAILURES_BEFORE_PAUSE` | `5` | Wrong passwords per address and email before logins pause for 15 minutes |
+| `BCRYPT_ROUNDS` | `12` | bcrypt cost factor (tests use 4) |
 | `STARTUP_INTEL_REFRESH` | `false` | Run one threat-intelligence refresh in the background at server start (for hosts with no scheduler or kept disk) |
 | `THREATFOX_API_KEY` | _(blank)_ | Optional free Auth-Key from auth.abuse.ch; blank skips the ThreatFox feed (Feodo Tracker needs no key) |
 | `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000` | API URL used by the web client |
