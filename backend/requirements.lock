@@ -2,11 +2,16 @@
 # Render installs this file (see render.yaml), so the deployed install matches the audit.
 # Regenerate deliberately, re-run pip-audit, and update DECISIONS.md when changing it.
 # uvloop (an optional uvicorn speed-up) is left out on purpose: uvicorn falls back to asyncio.
+# Phase 8 added the database driver and the auth libraries (psycopg, psycopg-binary, psycopg-pool,
+# bcrypt, pyjwt) and email-validator with its dnspython dependency, used by pydantic's EmailStr.
 annotated-doc==0.0.6
 annotated-types==0.8.0
 anyio==4.16.0
+bcrypt==4.3.0
 click==8.5.1
 cloudpickle==3.1.2
+dnspython==2.9.2
+email-validator==2.4.0
 fastapi==0.163.1
 h11==0.16.0
 httptools==0.9.0
@@ -16,9 +21,13 @@ narwhals==2.28.0
 numpy==2.5.5
 opentelemetry-api==1.45.2
 pandas==3.1.1
-pydantic==2.14.3
+psycopg-binary==3.3.9
+psycopg-pool==3.3.3
+psycopg==3.3.9
 pydantic-core==2.50.4
 pydantic-settings==2.16.3
+pydantic==2.14.3
+pyjwt==2.15.1
 python-dateutil==4.0.0
 python-dotenv==1.2.4
 pyyaml==6.0.3
