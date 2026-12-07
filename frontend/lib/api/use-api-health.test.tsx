@@ -19,6 +19,9 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  // The awake flag is module-level state: reset it here so a test that fails midway
+  // cannot leak "awake" into the tests that follow.
+  setApiAwake(false);
 });
 
 describe("nextDelay", () => {
@@ -66,7 +69,6 @@ describe("useApiHealth", () => {
 
     await act(async () => vi.advanceTimersByTimeAsync(nextDelay(5)));
     expect(fetcher).toHaveBeenCalledTimes(2);
-    setApiAwake(false);
   });
 
   it("reports a real API error instead of retrying forever", async () => {
