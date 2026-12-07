@@ -56,6 +56,10 @@ function renderBanners() {
 }
 
 const settle = () => act(async () => {});
+const advance = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+/** How long the chip holds back before it may render for the first time in a session. */
+const CHIP_DELAY_MS = 200; // literal on purpose: the test pins the contract, not the constant
+const pastChipDelay = () => advance(CHIP_DELAY_MS);
 // The System health card's plate header is also a `banner`; the top bar renders first.
 const topbar = () => within(screen.getAllByRole("banner")[0]);
 /** The top bar's status chip: the waking message, wherever it is in the header. */
@@ -75,6 +79,7 @@ describe("top bar status chip, before the first success", () => {
     stubApi({ "/health": asleep, "/api/v1/auth/me": asleep });
     renderBanners();
     await settle();
+    await pastChipDelay();
     expect(chip()).toHaveLength(1);
     expect(card()).toBe(1);
   });
@@ -84,8 +89,51 @@ describe("top bar status chip, before the first success", () => {
     stubApi({ "/health": unanswered, "/api/v1/auth/me": unanswered });
     renderBanners();
     await settle();
+    await pastChipDelay();
     expect(chip()).toHaveLength(1);
     expect(topbar().queryAllByText(BACKEND_PLUMBING)).toHaveLength(0);
+  });
+
+  it("does not render at all before the delay has elapsed", async () => {
+    stubApi({ "/health": unanswered, "/api/v1/auth/me": unanswered });
+    renderBanners();
+    await settle();
+    expect(chip()).toHaveLength(0);
+
+    await advance(CHIP_DELAY_MS - 1);
+    expect(chip()).toHaveLength(0);
+
+    await advance(1);
+    expect(chip()).toHaveLength(1);
+  });
+
+  it("never renders when the first reply lands before the delay (a warm load)", async () => {
+    // /health answers after 50 ms, well inside the delay: nothing may flash up and back down.
+    const slowAnswer: Handler = () =>
+      new Promise<Response>((resolve) => setTimeout(() => resolve(envelope(HEALTH_BODY)), 50));
+    stubApi({ "/health": slowAnswer, "/api/v1/auth/me": slowAnswer });
+    renderBanners();
+    await settle();
+
+    // Step through the whole delay and well beyond it; the chip must be absent at every step.
+    for (let elapsed = 0; elapsed <= 2 * CHIP_DELAY_MS; elapsed += 10) {
+      expect(chip(), `chip rendered at ${elapsed}ms`).toHaveLength(0);
+      await advance(10);
+    }
+    expect(topbar().queryByRole("status")).toBeNull();
+  });
+
+  it("never renders when a data request succeeds before the delay, even with /health still unanswered", async () => {
+    stubApi({ "/health": unanswered, "/api/v1/auth/me": unanswered, "/api/v1/alerts": answers([]) });
+    renderBanners();
+    await settle();
+    await advance(50);
+    await act(async () => {
+      await apiGet("/api/v1/alerts");
+    });
+
+    await advance(4 * CHIP_DELAY_MS);
+    expect(chip()).toHaveLength(0);
   });
 });
 
@@ -108,6 +156,7 @@ describe("top bar status chip, after the first success", () => {
     });
     renderBanners();
     await settle();
+    await pastChipDelay();
     expect(chip()).toHaveLength(1);
 
     stubApi({ "/health": unanswered, "/api/v1/alerts": answers([]) });
