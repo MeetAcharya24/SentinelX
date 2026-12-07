@@ -146,18 +146,40 @@ def _ensure_schema(pool: ConnectionPool) -> None:
         connection.execute(_SCHEMA_SCRIPT)
 
 
+# Neon's free-tier compute suspends after about five idle minutes and terminates every
+# open session (`AdminShutdown`); a pooled connection can be dead long before anyone asks
+# for it. The checkout `check` below is what actually guarantees a live connection; these
+# limits only keep surplus connections from sitting idle past the suspend window.
+# `max_lifetime` is deliberately long: recycling a connection opens a new one, which wakes
+# a suspended Neon compute and would burn the free tier's compute hours for nothing.
+_POOL_MAX_IDLE_SECONDS = 180.0
+_POOL_MAX_LIFETIME_SECONDS = 1800.0
+
+
+def open_pool(database_url: str) -> ConnectionPool[DictRow]:
+    """Opens a pool with this application's connection settings (no schema bootstrap).
+
+    Each checkout first runs a cheap liveness check, so a connection the server dropped
+    while it sat idle is discarded and replaced instead of failing the caller's query.
+    """
+    return ConnectionPool(
+        database_url,
+        min_size=1,
+        max_size=5,
+        max_idle=_POOL_MAX_IDLE_SECONDS,
+        max_lifetime=_POOL_MAX_LIFETIME_SECONDS,
+        check=ConnectionPool.check_connection,
+        kwargs={"row_factory": dict_row, "autocommit": False},
+        open=True,
+    )
+
+
 def get_pool(database_url: str) -> ConnectionPool[DictRow]:
     """Returns the pool for this connection string, creating and schema-checking it once."""
     with _lock:
         pool = _pools.get(database_url)
         if pool is None:
-            pool = ConnectionPool(
-                database_url,
-                min_size=1,
-                max_size=5,
-                kwargs={"row_factory": dict_row, "autocommit": False},
-                open=True,
-            )
+            pool = open_pool(database_url)
             _ensure_schema(pool)
             _pools[database_url] = pool
         return pool
