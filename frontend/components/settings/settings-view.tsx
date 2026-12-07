@@ -5,7 +5,6 @@ import { useSyncExternalStore } from "react";
 
 import Reveal, { staggerDelay } from "@/components/ui/reveal";
 import { Plate } from "@/components/ui/plate";
-import { useApiHealth } from "@/lib/api/use-api-health";
 import { readMotionOverride, subscribeMotionOverride, writeMotionOverride } from "@/lib/motion-override";
 import pkg from "../../package.json";
 
@@ -54,16 +53,6 @@ function MotionToggle() {
 }
 
 export function SettingsView() {
-  const health = useApiHealth();
-  const api =
-    health.status === "online"
-      ? `v${health.data.version} (${health.data.environment})`
-      : health.status === "waking"
-        ? "waking up…"
-        : health.status === "error"
-          ? "error"
-          : "checking…";
-
   return (
     <div className="space-y-5">
       <header>
@@ -75,7 +64,6 @@ export function SettingsView() {
         <Plate title="About" id="about">
           <dl className="space-y-2.5">
             <Row label="Web app">v{pkg.version}</Row>
-            <Row label="API">{api}</Row>
             <Row label="Data">Synthetic demo data</Row>
           </dl>
           <a

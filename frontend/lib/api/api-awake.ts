@@ -13,7 +13,20 @@ const listeners = new Set<() => void>();
 /** How long a real reply keeps counting as proof the API is up. */
 export const PROOF_OF_LIFE_MS = 5 * 60_000;
 
+// Set by the first reply and never cleared by a later failure: the interface drops its
+// "waking up" notice for good once a visitor has seen the API answer.
+let everAnswered = false;
+
 export const isApiAwake = () => awake;
+
+/** True once any reply has proven the API up, for the rest of the page session. */
+export const hasApiEverAnswered = () => everAnswered;
+
+/** Forgets all proof of life, including the session-long flag. For tests that share module state. */
+export function resetApiProof(): void {
+  everAnswered = false;
+  setApiAwake(false);
+}
 
 /**
  * True if any request got a real answer lately. A dedicated health endpoint failing must not
@@ -26,6 +39,7 @@ export function hasRecentProofOfLife(): boolean {
 
 export function setApiAwake(next: boolean): void {
   lastProofAt = next ? Date.now() : null;
+  if (next) everAnswered = true;
   if (awake === next) return;
   awake = next;
   listeners.forEach((listener) => listener());

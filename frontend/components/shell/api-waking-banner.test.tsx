@@ -1,19 +1,21 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SystemHealth } from "@/components/dashboard/system-health";
 import { Topbar } from "@/components/shell/topbar";
-import { setApiAwake } from "@/lib/api/api-awake";
+import { resetApiProof } from "@/lib/api/api-awake";
 import { apiGet } from "@/lib/api/client";
 import { AuthProvider } from "@/lib/auth/auth-context";
 
 /**
- * These tests drive the real banner components through the real request client with only
- * `fetch` stubbed, so what is asserted is what a visitor sees: the "Waking up" text in the
- * top bar and in the dashboard's System health card.
+ * These tests drive the real top bar and System health card through the real request client
+ * with only `fetch` stubbed, so what is asserted is what a visitor sees. The top bar shows one
+ * message ("Waking up the demo API") until the first successful reply and nothing after that;
+ * the dashboard's System health card is a separate surface and keeps reporting live state.
  */
 
 const WAKING = /Waking up the demo API/;
+const BACKEND_PLUMBING = /Checking API|API online|API error|built-in analyst|hosted analyst/;
 const HEALTH_BODY = {
   status: "ok",
   version: "1.0.0",
@@ -54,50 +56,70 @@ function renderBanners() {
 }
 
 const settle = () => act(async () => {});
-const banners = () => screen.queryAllByText(WAKING);
+// The System health card's plate header is also a `banner`; the top bar renders first.
+const topbar = () => within(screen.getAllByRole("banner")[0]);
+/** The top bar's status chip: the waking message, wherever it is in the header. */
+const chip = () => topbar().queryAllByText(WAKING);
+/** The dashboard card's own waking message (every match that is not in the top bar). */
+const card = () => screen.queryAllByText(WAKING).length - chip().length;
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  setApiAwake(false);
+  resetApiProof();
 });
 
-describe("waking banner", () => {
-  it("shows while the API is unreachable", async () => {
+describe("top bar status chip, before the first success", () => {
+  it("shows the waking message while the API is unreachable", async () => {
     stubApi({ "/health": asleep, "/api/v1/auth/me": asleep });
     renderBanners();
     await settle();
-    expect(banners()).toHaveLength(2);
+    expect(chip()).toHaveLength(1);
+    expect(card()).toBe(1);
   });
 
-  it("clears once /health answers (control)", async () => {
+  it("shows the waking message, not 'Checking API', while the first request is still unanswered", async () => {
+    // A cold free-tier host holds the connection open instead of failing it.
+    stubApi({ "/health": unanswered, "/api/v1/auth/me": unanswered });
+    renderBanners();
+    await settle();
+    expect(chip()).toHaveLength(1);
+    expect(topbar().queryAllByText(BACKEND_PLUMBING)).toHaveLength(0);
+  });
+});
+
+describe("top bar status chip, after the first success", () => {
+  it("is gone once /health answers, with no 'API online' or version text in its place", async () => {
     stubApi({ "/health": answers(HEALTH_BODY), "/api/v1/auth/me": answers(null) });
     renderBanners();
     await settle();
-    expect(banners()).toHaveLength(0);
+    expect(chip()).toHaveLength(0);
+    expect(topbar().queryAllByText(BACKEND_PLUMBING)).toHaveLength(0);
+    expect(topbar().queryByRole("status")).toBeNull();
   });
 
-  it("clears when a data request succeeds, even though /health has not answered", async () => {
-    // Each banner's first /health check failed while the host was starting; the API then
-    // answers other requests (what the network log showed) while /health stays unanswered.
+  it("is gone when a data request succeeds, even though /health has not answered", async () => {
+    // Each first /health check failed while the host was starting; the API then answers other
+    // requests (what the network log showed) while /health stays unanswered.
     stubApi({
       "/health": (call) => (call <= 2 ? asleep(call) : unanswered(call)),
       "/api/v1/auth/me": asleep,
     });
     renderBanners();
     await settle();
-    expect(banners()).toHaveLength(2);
+    expect(chip()).toHaveLength(1);
 
     stubApi({ "/health": unanswered, "/api/v1/alerts": answers([]) });
     await act(async () => {
       await apiGet("/api/v1/alerts");
     });
 
-    expect(banners()).toHaveLength(0);
+    expect(chip()).toHaveLength(0);
+    expect(topbar().queryAllByText(BACKEND_PLUMBING)).toHaveLength(0);
   });
 
-  it("does not come back when a stale /health failure lands after a data request succeeded", async () => {
+  it("stays gone when a stale /health failure lands after a data request succeeded", async () => {
     // /health is in flight when the API starts answering; its failure arrives last.
     const failHealth: Array<() => void> = [];
     stubApi({
@@ -118,12 +140,13 @@ describe("waking banner", () => {
     await act(async () => failHealth.forEach((fail) => fail()));
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
 
-    expect(banners()).toHaveLength(0);
+    expect(chip()).toHaveLength(0);
+    expect(topbar().queryAllByText(BACKEND_PLUMBING)).toHaveLength(0);
   });
 
-  it("never regresses to waking while real requests keep succeeding, however often /health fails", async () => {
-    // A /health that is blocked or broken for good (every call fails) must not outvote
-    // /api/v1/alerts and /auth/me answering with 200s.
+  it("never returns while /health keeps failing for good, however long it runs", async () => {
+    // A /health that is blocked or broken for good (every call fails) must not bring anything
+    // back to the top bar once real requests have answered.
     const calls = stubApi({
       "/health": asleep,
       "/api/v1/auth/me": answers(null),
@@ -137,23 +160,38 @@ describe("waking banner", () => {
 
     for (let second = 0; second < 120; second += 10) {
       await act(async () => vi.advanceTimersByTimeAsync(10_000));
-      await act(async () => {
-        await apiGet("/api/v1/alerts");
-      });
-      expect(banners(), `banner back after ${second + 10}s`).toHaveLength(0);
+      expect(chip(), `chip back after ${second + 10}s`).toHaveLength(0);
+      expect(topbar().queryAllByText(BACKEND_PLUMBING), `plumbing back after ${second + 10}s`).toHaveLength(0);
     }
     // Several failed checks per banner, not just one, so this really is "repeatedly".
     expect(calls["/health"]).toBeGreaterThan(6);
   });
 
-  it("does show waking again once no request has succeeded for a long while", async () => {
+  it("never returns even after nothing has succeeded for far longer than the proof-of-life window", async () => {
     stubApi({ "/health": asleep, "/api/v1/auth/me": answers(null) });
     renderBanners();
     await settle();
-    expect(banners()).toHaveLength(0);
+    expect(chip()).toHaveLength(0);
 
+    stubApi({ "/health": asleep, "/api/v1/auth/me": asleep });
     await act(async () => vi.advanceTimersByTimeAsync(10 * 60_000));
 
-    expect(banners()).toHaveLength(2);
+    expect(chip()).toHaveLength(0);
+    expect(topbar().queryAllByText(BACKEND_PLUMBING)).toHaveLength(0);
+  });
+});
+
+describe("dashboard System health card", () => {
+  it("still says the API is waking when nothing has succeeded for a long while", async () => {
+    stubApi({ "/health": asleep, "/api/v1/auth/me": answers(null) });
+    renderBanners();
+    await settle();
+    expect(card()).toBe(0);
+
+    stubApi({ "/health": asleep, "/api/v1/auth/me": asleep });
+    await act(async () => vi.advanceTimersByTimeAsync(10 * 60_000));
+
+    expect(card()).toBe(1);
+    expect(chip()).toHaveLength(0);
   });
 });
