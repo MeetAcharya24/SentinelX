@@ -120,4 +120,40 @@ describe("waking banner", () => {
 
     expect(banners()).toHaveLength(0);
   });
+
+  it("never regresses to waking while real requests keep succeeding, however often /health fails", async () => {
+    // A /health that is blocked or broken for good (every call fails) must not outvote
+    // /api/v1/alerts and /auth/me answering with 200s.
+    const calls = stubApi({
+      "/health": asleep,
+      "/api/v1/auth/me": answers(null),
+      "/api/v1/alerts": answers([]),
+    });
+    renderBanners();
+    await settle();
+    await act(async () => {
+      await apiGet("/api/v1/alerts");
+    });
+
+    for (let second = 0; second < 120; second += 10) {
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      await act(async () => {
+        await apiGet("/api/v1/alerts");
+      });
+      expect(banners(), `banner back after ${second + 10}s`).toHaveLength(0);
+    }
+    // Several failed checks per banner, not just one, so this really is "repeatedly".
+    expect(calls["/health"]).toBeGreaterThan(6);
+  });
+
+  it("does show waking again once no request has succeeded for a long while", async () => {
+    stubApi({ "/health": asleep, "/api/v1/auth/me": answers(null) });
+    renderBanners();
+    await settle();
+    expect(banners()).toHaveLength(0);
+
+    await act(async () => vi.advanceTimersByTimeAsync(10 * 60_000));
+
+    expect(banners()).toHaveLength(2);
+  });
 });

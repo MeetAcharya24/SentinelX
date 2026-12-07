@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import {
-  apiAwakeProofs,
+  hasRecentProofOfLife,
   isApiAwake,
   isWakeError,
   setApiAwake,
@@ -36,7 +36,6 @@ export function useApiHealth(
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const check = (attempt: number) => {
-      const proofsAtStart = apiAwakeProofs();
       fetcher(controller.signal).then(
         (data) => {
           if (controller.signal.aborted) return;
@@ -50,14 +49,15 @@ export function useApiHealth(
             setState({ status: "error", error });
             return;
           }
-          // Another request proved the API up while this check was in flight, so this failure
-          // is out of date: ask again rather than announce a wake-up that already happened.
-          if (apiAwakeProofs() !== proofsAtStart) {
-            check(0);
-            return;
-          }
-          setApiAwake(false);
-          setState({ status: "waking" });
+          // Real traffic succeeding is stronger evidence than this one endpoint answering, so a
+          // /health failure never announces a wake-up while other requests are getting through.
+          // It keeps asking (for the version details), but only the absence of any recent
+          // success justifies "waking".
+          const proven = hasRecentProofOfLife();
+          if (!proven) setApiAwake(false);
+          setState((current) =>
+            proven && current.status === "online" ? current : { status: proven ? "checking" : "waking" },
+          );
           timer = setTimeout(() => {
             timer = undefined;
             check(attempt + 1);

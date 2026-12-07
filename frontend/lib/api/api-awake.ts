@@ -6,16 +6,26 @@ import type { ApiError } from "@/lib/api/client";
  * signal and re-fire, instead of leaving "Retry" as the only way out.
  */
 let awake = false;
-// Counts every reply that proved the API up, including repeats while `awake` is already true,
-// so a health check can tell whether proof arrived while it was in flight.
-let proofs = 0;
+// When any reply last proved the API up (repeats count even while `awake` is already true).
+let lastProofAt: number | null = null;
 const listeners = new Set<() => void>();
 
+/** How long a real reply keeps counting as proof the API is up. */
+export const PROOF_OF_LIFE_MS = 5 * 60_000;
+
 export const isApiAwake = () => awake;
-export const apiAwakeProofs = () => proofs;
+
+/**
+ * True if any request got a real answer lately. A dedicated health endpoint failing must not
+ * outvote that: `/health` can be blocked by a browser extension or filter list while every
+ * other endpoint answers normally.
+ */
+export function hasRecentProofOfLife(): boolean {
+  return lastProofAt !== null && Date.now() - lastProofAt < PROOF_OF_LIFE_MS;
+}
 
 export function setApiAwake(next: boolean): void {
-  if (next) proofs += 1;
+  lastProofAt = next ? Date.now() : null;
   if (awake === next) return;
   awake = next;
   listeners.forEach((listener) => listener());
