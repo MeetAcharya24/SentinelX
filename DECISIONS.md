@@ -371,4 +371,7 @@ Run in a real browser against the deployed pair, and with `curl` for the HTTP-le
 4. A restriction we cannot enforce well would be worse than an honest limit: with open signup, a role gate is only as strong as the signup form.
 **What it does not solve, plainly:** account farming multiplies the allowance, stored text now stays public, storage is finite, and there is no delete or moderation tool; the operator cleans up with SQL (THREAT_MODEL.md findings 12 and 13).
 **Revisit when:** the database passes about half its free storage, an abusive upload is found, or signup is farmed. The next steps, in order: a per-address signup cap, email verification, then a delete-account and delete-alert admin route.
-**Checked:** automated tests cover signup, login, wrong password, unknown email, the login pause, expired, forged and unsigned tokens, every protected route refusing a visitor, the cross-origin refusal, authorship in both viewer modes, and the per-user upload cap.
+**Checked:** automated tests cover signup, login, wrong password, unknown email, the login pause, expired, forged and unsigned tokens, every protected route refusing a visitor, the cross-origin refusal, authorship in both viewer modes, and the per-user upload cap.
+
+### Closing note: production deploy (2026-12-07)
+Phase 8 is live and verified end to end on the production site. The two failed production deploys on the way were configuration problems, not application bugs: first, packages the new code imports were missing from `requirements.lock`, which is what Render installs (fixed in the lockfile); second, the Render service still held a stale `DATABASE_URL` (fixed in the dashboard). No application code changed to resolve either.
