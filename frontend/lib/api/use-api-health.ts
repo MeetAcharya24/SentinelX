@@ -2,7 +2,13 @@
 
 import { useEffect, useState } from "react";
 
-import { isApiAwake, isWakeError, setApiAwake, subscribeApiAwake } from "@/lib/api/api-awake";
+import {
+  apiAwakeProofs,
+  isApiAwake,
+  isWakeError,
+  setApiAwake,
+  subscribeApiAwake,
+} from "@/lib/api/api-awake";
 import { type ApiError, toApiError } from "@/lib/api/client";
 import { getHealth, type HealthStatus } from "@/lib/api/health";
 
@@ -30,6 +36,7 @@ export function useApiHealth(
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const check = (attempt: number) => {
+      const proofsAtStart = apiAwakeProofs();
       fetcher(controller.signal).then(
         (data) => {
           if (controller.signal.aborted) return;
@@ -43,6 +50,12 @@ export function useApiHealth(
             setState({ status: "error", error });
             return;
           }
+          // Another request proved the API up while this check was in flight, so this failure
+          // is out of date: ask again rather than announce a wake-up that already happened.
+          if (apiAwakeProofs() !== proofsAtStart) {
+            check(0);
+            return;
+          }
           setApiAwake(false);
           setState({ status: "waking" });
           timer = setTimeout(() => {
@@ -54,11 +67,14 @@ export function useApiHealth(
     };
     check(0);
 
-    // Another request succeeding is proof enough: re-check now instead of waiting out the backoff.
+    // Another request succeeding is proof enough: drop the waking message at once (it is
+    // about to be rechecked, not known to be wrong) and re-check now instead of waiting out
+    // the backoff.
     const unsubscribe = subscribeApiAwake(() => {
       if (!isApiAwake() || timer === undefined) return;
       clearTimeout(timer);
       timer = undefined;
+      setState({ status: "checking" });
       check(0);
     });
 

@@ -6,11 +6,16 @@ import type { ApiError } from "@/lib/api/client";
  * signal and re-fire, instead of leaving "Retry" as the only way out.
  */
 let awake = false;
+// Counts every reply that proved the API up, including repeats while `awake` is already true,
+// so a health check can tell whether proof arrived while it was in flight.
+let proofs = 0;
 const listeners = new Set<() => void>();
 
 export const isApiAwake = () => awake;
+export const apiAwakeProofs = () => proofs;
 
 export function setApiAwake(next: boolean): void {
+  if (next) proofs += 1;
   if (awake === next) return;
   awake = next;
   listeners.forEach((listener) => listener());
