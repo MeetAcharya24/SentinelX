@@ -22,12 +22,13 @@ def _rows(settings: Settings) -> list[DictRow]:
 
 
 def test_seed_stores_only_alerts_labelled_as_demo(settings: Settings) -> None:
-    from_log, from_flows = seed.seed(settings)
+    from_log, from_flows, from_emails = seed.seed(settings)
 
     rows = _rows(settings)
     assert from_log > 0
     assert from_flows > 0
-    assert len(rows) == from_log + from_flows
+    assert from_emails > 0
+    assert len(rows) == from_log + from_flows + from_emails
     assert all(row["demo"] is True for row in rows)
 
 
@@ -55,7 +56,7 @@ def test_seed_uses_the_shipped_blocklist_not_the_configured_one(
 
 
 def test_seed_reads_nothing_from_the_data_directory() -> None:
-    sources = [seed.DEMO_LOG, seed.DEMO_BLOCKLISTS]
+    sources = [seed.DEMO_LOG, seed.DEMO_BLOCKLISTS, seed.DEMO_EMAILS]
     assert all(seed.SAMPLES_DIR in path.parents for path in sources)
 
 
@@ -93,3 +94,40 @@ def test_seeding_again_keeps_one_demo_intel_entry(settings: Settings) -> None:
     with get_pool(settings.database_url).connection() as connection:
         count = connection.execute("SELECT COUNT(*) AS n FROM threat_intel_iocs").fetchone()["n"]
     assert count == 1
+
+
+def _phishing_rows(settings: Settings) -> list[DictRow]:
+    with get_pool(settings.database_url).connection() as connection:
+        return connection.execute(
+            "SELECT * FROM alerts WHERE category = 'phishing' ORDER BY id"
+        ).fetchall()
+
+
+def test_seed_stores_the_obvious_and_borderline_phish_but_not_the_clean_email(
+    settings: Settings,
+) -> None:
+    seed.seed(settings)
+
+    rows = _phishing_rows(settings)
+    by_severity = {row["severity"]: row for row in rows}
+    assert sorted(by_severity) == ["critical", "low"]
+    assert all(row["demo"] is True for row in rows)
+    assert "Dana Rivera" not in " ".join(row["source"] + row["title"] for row in rows)
+    assert len(list(seed.DEMO_EMAILS.glob("*.eml"))) == 3
+
+
+def test_seeded_obvious_phish_carries_the_demo_intel_match(settings: Settings) -> None:
+    seed.seed(settings)
+
+    critical = next(row for row in _phishing_rows(settings) if row["severity"] == "critical")
+    assert "threat_intel_match" in critical["evidence"]
+    assert "demo-only" in critical["evidence"]
+
+
+def test_seed_reports_a_missing_phishing_model_instead_of_crashing(
+    tmp_path: Path, make_settings: Callable[..., Settings]
+) -> None:
+    settings = make_settings(phishing_model_dir=tmp_path / "no-model")
+
+    with pytest.raises(seed.ModelUnavailableError):
+        seed.seed(settings)

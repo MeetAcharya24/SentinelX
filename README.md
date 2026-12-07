@@ -11,8 +11,9 @@ the evidence behind each finding.
 - **API:** https://sentinelx-api-muk6.onrender.com (`/health`, `/docs`)
 
 **About this demo.** Everything on it is synthetic and labelled as demo data: a
-hand-written sample log, 60 generated network flows and a two-entry demo blocklist.
-Nothing real is loaded. Browsing is open to everyone. To upload a log, change an
+hand-written sample log, 60 generated network flows, three sample emails (one obvious
+phish, one borderline, one clean, which stores no alert) and a two-entry demo blocklist.
+Nothing real is loaded. Browsing is open to everyone. To upload a log, analyse an email, change an
 alert's status, add a note or regenerate the AI explanation you create a free account
 (no email is sent or checked, so use a password you use nowhere else); everyone shares
 one workspace and each note and status change shows who made it. **Stored data now

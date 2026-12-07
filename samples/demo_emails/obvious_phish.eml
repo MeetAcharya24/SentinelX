@@ -1,0 +1,19 @@
+From: "Account Security Team" <security-alert@secure-login.evil.example>
+Reply-To: recovery-desk@mail-collect.example.net
+To: analyst@demo.example
+Subject: URGENT: Your account will be suspended - verify immediately
+Date: Mon, 01 Dec 2025 08:12:44 +0000
+Message-ID: <demo-phish-001@secure-login.evil.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+
+<html><body>
+<p>Dear customer,</p>
+<p>We detected unusual activity on your online banking account. Your account will be
+<b>suspended within 24 hours</b> unless you verify your identity immediately.</p>
+<p>Confirm your password, account number and security code here:
+<a href="https://www.mybank.example/login">https://www.mybank.example/login</a>
+(or use <a href="http://198.51.100.23/verify/account">this alternate link</a> if the first does not open).</p>
+<p>Failure to act now will result in permanent loss of access to your funds.</p>
+<p>Thank you,<br>Account Security Team</p>
+</body></html>

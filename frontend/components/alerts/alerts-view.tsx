@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { AlertDetail } from "@/components/alerts/alert-detail";
 import { AlertList } from "@/components/alerts/alert-list";
+import { EmailAnalysisForm } from "@/components/alerts/email-analysis";
 import { LogUpload } from "@/components/alerts/log-upload";
 import { Button } from "@/components/ui/button";
 import { Select, TextInput } from "@/components/ui/field";
@@ -64,6 +65,10 @@ export function AlertsView() {
 
       <Plate title="Analyse a log file">
         <LogUpload onAnalyzed={() => { setOffset(0); retry(); }} />
+      </Plate>
+
+      <Plate title="Analyse an email">
+        <EmailAnalysisForm onAnalyzed={() => { setOffset(0); retry(); }} />
       </Plate>
 
       <div className="flex flex-wrap items-center gap-3">

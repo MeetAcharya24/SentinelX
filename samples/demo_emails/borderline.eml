@@ -1,0 +1,16 @@
+From: "IT Service Desk" <servicedesk@corp-it.example.org>
+To: analyst@demo.example
+Subject: Staff portal sign-in
+Date: Tue, 02 Dec 2025 14:03:10 +0000
+Message-ID: <demo-borderline-002@corp-it.example.org>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Hello,
+
+There was a sign-in to your staff account from a new device. If this was you, no
+action is needed. Otherwise, sign in and review your account activity.
+
+https://portal.corp-it.example.org/activity
+
+IT Service Desk
