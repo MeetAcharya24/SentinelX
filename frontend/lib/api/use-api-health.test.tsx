@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api/client";
 import type { HealthStatus } from "@/lib/api/health";
+import { setApiAwake } from "@/lib/api/api-awake";
 import { nextDelay, useApiHealth } from "@/lib/api/use-api-health";
 
 const HEALTH: HealthStatus = {
@@ -47,6 +48,25 @@ describe("useApiHealth", () => {
     await act(async () => vi.advanceTimersByTimeAsync(nextDelay(1)));
     expect(result.current).toEqual({ status: "online", data: HEALTH });
     expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it("goes online at once when another request proves the API is up, without a duplicate check", async () => {
+    const fetcher = vi
+      .fn<(signal: AbortSignal) => Promise<HealthStatus>>()
+      .mockRejectedValueOnce(NETWORK)
+      .mockResolvedValue(HEALTH);
+
+    const { result } = renderHook(() => useApiHealth(fetcher));
+    await act(async () => {});
+    expect(result.current.status).toBe("waking");
+
+    await act(async () => setApiAwake(true));
+    expect(result.current).toEqual({ status: "online", data: HEALTH });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    await act(async () => vi.advanceTimersByTimeAsync(nextDelay(5)));
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    setApiAwake(false);
   });
 
   it("reports a real API error instead of retrying forever", async () => {

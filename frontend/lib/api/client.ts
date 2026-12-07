@@ -1,3 +1,5 @@
+import { setApiAwake } from "@/lib/api/api-awake";
+
 export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000"
 ).replace(/\/+$/, "");
@@ -67,6 +69,8 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   }
 
   const body: unknown = await response.json().catch(() => null);
+  // Any reply in the API's own envelope, success or error, proves it is up.
+  if (isEnvelope(body)) setApiAwake(true);
   if (!isEnvelope(body)) {
     throw new ApiError(
       "invalid_response",

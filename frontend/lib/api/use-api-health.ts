@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { isWakeError, setApiAwake } from "@/lib/api/api-awake";
+import { isApiAwake, isWakeError, setApiAwake, subscribeApiAwake } from "@/lib/api/api-awake";
 import { type ApiError, toApiError } from "@/lib/api/client";
 import { getHealth, type HealthStatus } from "@/lib/api/health";
 
@@ -45,13 +45,25 @@ export function useApiHealth(
           }
           setApiAwake(false);
           setState({ status: "waking" });
-          timer = setTimeout(() => check(attempt + 1), nextDelay(attempt));
+          timer = setTimeout(() => {
+            timer = undefined;
+            check(attempt + 1);
+          }, nextDelay(attempt));
         },
       );
     };
     check(0);
 
+    // Another request succeeding is proof enough: re-check now instead of waiting out the backoff.
+    const unsubscribe = subscribeApiAwake(() => {
+      if (!isApiAwake() || timer === undefined) return;
+      clearTimeout(timer);
+      timer = undefined;
+      check(0);
+    });
+
     return () => {
+      unsubscribe();
       controller.abort();
       clearTimeout(timer);
     };

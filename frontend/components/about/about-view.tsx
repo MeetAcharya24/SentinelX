@@ -14,7 +14,7 @@ const SECTIONS = [
   {
     href: "/alerts",
     name: "Threat Alerts",
-    body: "The full alert queue with filters. Upload a log file to have it analysed, then acknowledge, close or mark alerts as false positives.",
+    body: "The full alert queue with filters. Upload a log file or paste an email to have it analysed for phishing, then acknowledge, close or mark alerts as false positives.",
   },
   {
     href: "/investigations",
@@ -44,8 +44,8 @@ export function AboutView() {
       <header className="max-w-3xl space-y-2">
         <h1 className="text-2xl font-semibold">What is SentinelX?</h1>
         <p className="text-sm text-muted-foreground">
-          SentinelX is a defensive security analytics dashboard. It reads authentication logs and network traffic
-          records, flags what looks suspicious, ranks it by severity and explains why, so an analyst knows what to
+          SentinelX is a defensive security analytics dashboard. It reads authentication logs, network traffic
+          records and individual emails, flags what looks suspicious, ranks it by severity and explains why, so an analyst knows what to
           look at first.
         </p>
       </header>
@@ -64,7 +64,8 @@ export function AboutView() {
             <p className="text-sm text-muted-foreground">
               This public demo runs on <strong className="text-foreground">synthetic data only</strong>: a sample log
               and generated network flows. Nothing here is real activity. The demo API sleeps when idle, so the first
-              visit can take up to a minute to wake it, and changes reset when it restarts.
+              visit can take up to a minute to wake it. What you add is stored in a database and persists across restarts;
+              it is still demo data, and nothing resets it automatically.
             </p>
           </Plate>
         </Reveal>

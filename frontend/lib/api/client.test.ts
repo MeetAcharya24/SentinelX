@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { isApiAwake, setApiAwake } from "@/lib/api/api-awake";
 import {
   API_BASE_URL,
   ApiError,
@@ -32,6 +33,18 @@ describe("apiGet", () => {
 
     expect(data).toEqual({ status: "ok" });
     expect(fetchMock.mock.calls[0]).toContain(`${API_BASE_URL}/health`);
+  });
+
+  it("marks the API awake on any reply in the envelope, but not on a host error page", async () => {
+    setApiAwake(false);
+    stubFetch(jsonResponse({ success: true, data: {}, error: null }));
+    await apiGet("/alerts");
+    expect(isApiAwake()).toBe(true);
+
+    setApiAwake(false);
+    stubFetch(new Response("<html>Bad gateway</html>", { status: 502 }));
+    await apiGet("/alerts").catch(() => null);
+    expect(isApiAwake()).toBe(false);
   });
 
   it("throws an ApiError carrying the backend error code and status", async () => {
