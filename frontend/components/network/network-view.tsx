@@ -47,13 +47,13 @@ function ModelPerformance({ summary }: { summary: ModelSummary }) {
 }
 
 function ModelPanel() {
-  const { state, retry } = useApiQuery(getModelSummary);
+  const { state, retry, autoRetrying } = useApiQuery(getModelSummary);
   return (
     <Plate title="Model performance" id="model">
       {state.status === "error" && state.error instanceof ApiError && state.error.code === "model_unavailable" ? (
         <ErrorNotice message={state.error.message} />
       ) : (
-        <QueryView state={state} retry={retry} rows={5}>
+        <QueryView state={state} retry={retry} autoRetrying={autoRetrying} rows={5}>
           {(summary) => <ModelPerformance summary={summary} />}
         </QueryView>
       )}
@@ -92,7 +92,7 @@ function ScoreChart({ alerts }: { alerts: Alert[] }) {
 }
 
 export function NetworkView() {
-  const { state, retry } = useAlerts({ category: ["network_anomaly"], sort: "newest", limit: 200 });
+  const { state, retry, autoRetrying } = useAlerts({ category: ["network_anomaly"], sort: "newest", limit: 200 });
 
   return (
     <div className="space-y-5">
@@ -103,7 +103,7 @@ export function NetworkView() {
         </p>
       </header>
 
-      <QueryView state={state} retry={retry} rows={6}>
+      <QueryView state={state} retry={retry} autoRetrying={autoRetrying} rows={6}>
         {(page) =>
           page.alerts.length === 0 ? (
             <div className="grid gap-4 lg:grid-cols-2">

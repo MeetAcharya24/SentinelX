@@ -70,7 +70,7 @@ function Overview({ alert }: { alert: Alert }) {
 
 export function InvestigationView({ id }: { id: number }) {
   const fetcher = useCallback((signal: AbortSignal) => getAlert(id, signal), [id]);
-  const { state, retry } = useApiQuery(fetcher);
+  const { state, retry, autoRetrying } = useApiQuery(fetcher);
   const [override, setOverride] = useState<Alert | null>(null);
   const [tab, setTab] = useState<TabId>("overview");
 
@@ -82,7 +82,7 @@ export function InvestigationView({ id }: { id: number }) {
     return state.error.code === "alert_not_found" ? (
       <Plate><EmptyNotice title="Alert not found">It may have been removed with a reset database.</EmptyNotice></Plate>
     ) : (
-      <ErrorNotice message={state.error.message} onRetry={retry} />
+      <ErrorNotice message={state.error.message} onRetry={retry} autoRetrying={autoRetrying} />
     );
   }
 

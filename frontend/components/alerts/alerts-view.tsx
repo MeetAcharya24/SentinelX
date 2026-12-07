@@ -37,7 +37,7 @@ export function AlertsView() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [updated, setUpdated] = useState<Record<number, Alert>>({});
 
-  const { state, retry } = useAlerts({
+  const { state, retry, autoRetrying } = useAlerts({
     severity: severity ? [severity] : undefined,
     status: status ? [status] : undefined,
     category: category ? [category] : undefined,
@@ -89,7 +89,7 @@ export function AlertsView() {
         </div>
       </div>
 
-      <QueryView state={state} retry={retry} rows={6}>
+      <QueryView state={state} retry={retry} autoRetrying={autoRetrying} rows={6}>
         {(page) => {
           const alerts = page.alerts.map((alert) => updated[alert.id] ?? alert);
           if (alerts.length === 0) {

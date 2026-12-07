@@ -10,14 +10,14 @@ import { alertRef, timeAgo } from "@/lib/format";
 
 /** Investigations are alerts an analyst has acknowledged and is working on. */
 export function InvestigationsIndex() {
-  const { state, retry } = useAlerts({ status: ["acknowledged"], sort: "severity", limit: 50 });
+  const { state, retry, autoRetrying } = useAlerts({ status: ["acknowledged"], sort: "severity", limit: 50 });
   return (
     <div className="space-y-5">
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold">Investigations</h1>
         <p className="text-sm text-muted-foreground">Alerts you have acknowledged and are working through.</p>
       </header>
-      <QueryView state={state} retry={retry} rows={4}>
+      <QueryView state={state} retry={retry} autoRetrying={autoRetrying} rows={4}>
         {(page) =>
           page.alerts.length === 0 ? (
             <Plate>

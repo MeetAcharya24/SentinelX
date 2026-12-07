@@ -90,12 +90,52 @@ describe("useApiQuery cold-start recovery", () => {
     setApiAwake(true);
     const fetcher = vi.fn<Fetcher>().mockRejectedValue(new ApiError("network_error", "down"));
 
-    renderHook(() => useApiQuery(fetcher));
-    for (let step = 0; step < 6; step++) {
+    const { result } = renderHook(() => useApiQuery(fetcher));
+    for (let step = 0; step < 10; step++) {
       await act(async () => vi.advanceTimersByTimeAsync(20_000));
     }
     vi.useRealTimers();
 
-    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher).toHaveBeenCalledTimes(10);
+    expect(result.current.autoRetrying).toBe(false);
+  });
+
+  it("keeps retrying long enough to outlast a cold start that begins after the API was awake", async () => {
+    vi.useFakeTimers();
+    setApiAwake(true);
+    const start = Date.now();
+    const fetcher = vi.fn<Fetcher>(async () => {
+      if (Date.now() - start < 60_000) throw new ApiError("network_error", "down");
+      return "data";
+    });
+
+    const { result } = renderHook(() => useApiQuery(fetcher));
+    for (let step = 0; step < 10; step++) {
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    }
+    vi.useRealTimers();
+
+    expect(result.current.state).toEqual({ status: "success", data: "data" });
+  });
+
+  it("reports that it is retrying on its own while a cold-start failure is pending", async () => {
+    setApiAwake(false);
+    const fetcher = vi.fn<Fetcher>().mockRejectedValue(new ApiError("network_error", "down"));
+
+    const { result } = renderHook(() => useApiQuery(fetcher));
+    await act(async () => {});
+
+    expect(result.current.state.status).toBe("error");
+    expect(result.current.autoRetrying).toBe(true);
+  });
+
+  it("does not report auto-retrying for a real API error", async () => {
+    setApiAwake(true);
+    const fetcher = vi.fn<Fetcher>().mockRejectedValue(new ApiError("not_found", "nope", 404));
+
+    const { result } = renderHook(() => useApiQuery(fetcher));
+    await act(async () => {});
+
+    expect(result.current.autoRetrying).toBe(false);
   });
 });

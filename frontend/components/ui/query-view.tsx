@@ -19,10 +19,23 @@ export function LoadingRows({ rows = 4 }: { rows?: number }) {
   );
 }
 
-export function ErrorNotice({ message, onRetry }: { message: string; onRetry?: () => void }) {
+export function ErrorNotice({
+  message,
+  onRetry,
+  autoRetrying = false,
+}: {
+  message: string;
+  onRetry?: () => void;
+  autoRetrying?: boolean;
+}) {
   return (
     <div role="alert" className="space-y-3 py-2">
       <p className="text-sm">{message}</p>
+      {autoRetrying && (
+        <p className="text-sm text-muted-foreground">
+          The API may be waking up after being idle. Retrying automatically…
+        </p>
+      )}
       {onRetry && (
         <Button variant="outline" size="sm" onClick={onRetry}>
           Try again
@@ -45,15 +58,20 @@ export function EmptyNotice({ title, children }: { title: string; children?: Rea
 export function QueryView<T>({
   state,
   retry,
+  autoRetrying = false,
   rows,
   children,
 }: {
   state: QueryState<T>;
   retry: () => void;
+  autoRetrying?: boolean;
   rows?: number;
   children: (data: T) => ReactNode;
 }) {
   if (state.status === "loading") return <LoadingRows rows={rows} />;
-  if (state.status === "error") return <ErrorNotice message={state.error.message} onRetry={retry} />;
+  if (state.status === "error")
+    return (
+      <ErrorNotice message={state.error.message} onRetry={retry} autoRetrying={autoRetrying} />
+    );
   return <>{children(state.data)}</>;
 }

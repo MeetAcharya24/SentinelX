@@ -107,7 +107,7 @@ function Sources({ data }: { data: DashboardData }) {
 export function DashboardView() {
   const [range, setRange] = useState<RangeId>("24h");
   const fetcher = useCallback((signal: AbortSignal) => loadDashboard(range, signal), [range]);
-  const { state, retry } = useApiQuery(fetcher);
+  const { state, retry, autoRetrying } = useApiQuery(fetcher);
 
   return (
     <div className="space-y-5">
@@ -125,7 +125,7 @@ export function DashboardView() {
 
       <FirstVisitCard />
 
-      <QueryView state={state} retry={retry} rows={6}>
+      <QueryView state={state} retry={retry} autoRetrying={autoRetrying} rows={6}>
         {(data) =>
           data.recentTotal === 0 ? (
             <Plate>

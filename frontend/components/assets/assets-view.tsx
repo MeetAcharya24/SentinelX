@@ -88,7 +88,7 @@ function Inventory({ page }: { page: AlertPage }) {
 }
 
 export function AssetsView() {
-  const { state, retry } = useAlerts({ sort: "newest", limit: MAX_ALERTS_PER_REQUEST });
+  const { state, retry, autoRetrying } = useAlerts({ sort: "newest", limit: MAX_ALERTS_PER_REQUEST });
   return (
     <div className="space-y-5">
       <header className="space-y-1">
@@ -98,7 +98,7 @@ export function AssetsView() {
           not a scan: a system that has never alerted does not appear here.
         </p>
       </header>
-      <QueryView state={state} retry={retry} rows={6}>
+      <QueryView state={state} retry={retry} autoRetrying={autoRetrying} rows={6}>
         {(page) => <Inventory page={page} />}
       </QueryView>
     </div>

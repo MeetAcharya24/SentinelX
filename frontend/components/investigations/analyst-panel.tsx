@@ -124,7 +124,7 @@ export function ReportBody({
 
 export function AnalystPanel({ alertId }: { alertId: number }) {
   const fetcher = useCallback((signal: AbortSignal) => getAnalysis(alertId, signal), [alertId]);
-  const { state, retry } = useApiQuery(fetcher);
+  const { state, retry, autoRetrying } = useApiQuery(fetcher);
   const [fresh, setFresh] = useState<AnalystReport | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
@@ -142,7 +142,7 @@ export function AnalystPanel({ alertId }: { alertId: number }) {
   }, [alertId]);
 
   if (state.status === "loading") return <LoadingRows rows={5} />;
-  if (state.status === "error") return <ErrorNotice message={state.error.message} onRetry={retry} />;
+  if (state.status === "error") return <ErrorNotice message={state.error.message} onRetry={retry} autoRetrying={autoRetrying} />;
   return (
     <ReportBody
       report={fresh ?? state.data}
