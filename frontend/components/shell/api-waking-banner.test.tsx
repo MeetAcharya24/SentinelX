@@ -231,16 +231,83 @@ describe("top bar status chip, after the first success", () => {
 });
 
 describe("dashboard System health card", () => {
-  it("still says the API is waking when nothing has succeeded for a long while", async () => {
+  const checking = () => screen.queryAllByText(/Checking…/).length;
+
+  it("says the API is waking before the first reply, as the top bar does", async () => {
+    stubApi({ "/health": asleep, "/api/v1/auth/me": asleep });
+    renderBanners();
+    await settle();
+    await pastChipDelay();
+
+    expect(card()).toBe(1);
+    expect(chip()).toHaveLength(1);
+  });
+
+  it("shows the full per-row detail once /health answers", async () => {
+    stubApi({ "/health": answers(HEALTH_BODY), "/api/v1/auth/me": answers(null) });
+    renderBanners();
+    await settle();
+
+    expect(screen.getByText("Online, v1.0.0")).toBeTruthy();
+    expect(screen.getByText("Built-in explanations")).toBeTruthy();
+    expect(card()).toBe(0);
+    expect(checking()).toBe(0);
+  });
+
+  it("reads 'Online' with unreported sub-rows, never 'Checking…', when /health is blocked but other requests answer", async () => {
+    const calls = stubApi({
+      "/health": asleep,
+      "/api/v1/auth/me": answers(null),
+      "/api/v1/network/model": asleep,
+    });
+    renderBanners();
+    await settle();
+
+    for (let second = 0; second < 60; second += 10) {
+      expect(checking(), `'Checking…' at ${second}s`).toBe(0);
+      expect(card(), `waking at ${second}s`).toBe(0);
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    }
+    expect(calls["/health"]).toBeGreaterThan(3);
+    expect(screen.getByText("API")).toBeTruthy();
+    expect(screen.getByText("Online")).toBeTruthy();
+    expect(screen.getAllByText("Not reported")).toHaveLength(2);
+  });
+
+  it("reads 'Online' when /health never answers at all (a hung request)", async () => {
+    stubApi({ "/health": unanswered, "/api/v1/auth/me": answers(null) });
+    renderBanners();
+    await settle();
+    await advance(60_000);
+
+    expect(checking()).toBe(0);
+    expect(screen.getByText("Online")).toBeTruthy();
+  });
+
+  it("never goes back to waking or 'Checking…' after nothing has succeeded for far longer than the proof-of-life window", async () => {
     stubApi({ "/health": asleep, "/api/v1/auth/me": answers(null) });
     renderBanners();
     await settle();
-    expect(card()).toBe(0);
+    expect(screen.getByText("Online")).toBeTruthy();
 
     stubApi({ "/health": asleep, "/api/v1/auth/me": asleep });
     await act(async () => vi.advanceTimersByTimeAsync(10 * 60_000));
 
-    expect(card()).toBe(1);
+    expect(card()).toBe(0);
+    expect(checking()).toBe(0);
     expect(chip()).toHaveLength(0);
+    expect(screen.getByText("Online")).toBeTruthy();
+  });
+
+  it("keeps reporting a real network-detector result once the API has answered", async () => {
+    stubApi({
+      "/health": asleep,
+      "/api/v1/auth/me": answers(null),
+      "/api/v1/network/model": answers({ model: { name: "Random Forest" }, threshold: 0.5 }),
+    });
+    renderBanners();
+    await settle();
+
+    expect(screen.getByText("Random Forest, trained")).toBeTruthy();
   });
 });
