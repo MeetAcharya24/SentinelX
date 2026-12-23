@@ -10,11 +10,11 @@ import { AuthProvider } from "@/lib/auth/auth-context";
 /**
  * These tests drive the real top bar and System health card through the real request client
  * with only `fetch` stubbed, so what is asserted is what a visitor sees. The top bar shows one
- * message ("Waking up the demo API") until the first successful reply and nothing after that;
+ * message ("Waking up the API") until the first successful reply and nothing after that;
  * the dashboard's System health card is a separate surface and keeps reporting live state.
  */
 
-const WAKING = /Waking up the demo API/;
+const WAKING = /Waking up the API/;
 const BACKEND_PLUMBING = /Checking API|API online|API error|built-in analyst|hosted analyst/;
 const HEALTH_BODY = {
   status: "ok",

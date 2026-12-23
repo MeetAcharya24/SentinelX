@@ -80,7 +80,7 @@ describe("EmailAnalysisForm", () => {
     expect(screen.getByRole("link", { name: "critical alert #7" }).getAttribute("href")).toBe(
       "/investigations/7",
     );
-    expect(phishingApi.analyzeEmail).toHaveBeenCalledWith("Subject: URGENT\n\nverify now", "text/plain", false);
+    expect(phishingApi.analyzeEmail).toHaveBeenCalledWith("Subject: URGENT\n\nverify now", "text/plain");
     expect(onAnalyzed).toHaveBeenCalledTimes(1);
   });
 

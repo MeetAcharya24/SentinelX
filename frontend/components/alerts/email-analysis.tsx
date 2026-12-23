@@ -78,7 +78,6 @@ function Verdict({ outcome }: { outcome: Outcome }) {
 export function EmailAnalysisForm({ onAnalyzed }: { onAnalyzed: () => void }) {
   const [text, setText] = useState("");
   const [contentType, setContentType] = useState("text/plain");
-  const [demo, setDemo] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -109,7 +108,7 @@ export function EmailAnalysisForm({ onAnalyzed }: { onAnalyzed: () => void }) {
     setOutcome(null);
     try {
       const verdict = await classifyEmail(text, contentType);
-      const stored = await analyzeEmail(text, contentType, demo);
+      const stored = await analyzeEmail(text, contentType);
       setOutcome({ verdict, stored });
       onAnalyzed();
     } catch (failure) {
@@ -147,10 +146,6 @@ export function EmailAnalysisForm({ onAnalyzed }: { onAnalyzed: () => void }) {
             onChange={(event) => void loadFile(event.target.files?.[0])}
             className="max-w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border file:border-input file:bg-card file:px-3 file:py-1.5 file:text-sm file:text-foreground"
           />
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
-            <input type="checkbox" checked={demo} onChange={(e) => setDemo(e.target.checked)} />
-            Label as demo data
-          </label>
           <Button type="submit" size="sm" disabled={pending}>
             {pending ? "Analysing…" : "Analyse email"}
           </Button>

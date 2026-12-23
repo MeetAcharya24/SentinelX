@@ -75,7 +75,7 @@ export function SystemHealth() {
         <Rows rows={rows} />
       ) : health.status === "waking" ? (
         <p role="status" className="text-sm text-muted-foreground">
-          Waking up the demo API — free-tier hosting pauses when idle, this can take up to a minute.
+          Waking up the API — free-tier hosting pauses when idle, this can take up to a minute.
         </p>
       ) : (
         <p role="status" className="text-sm text-muted-foreground">Checking…</p>

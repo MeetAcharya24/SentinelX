@@ -110,7 +110,7 @@ export function NetworkView() {
               <Plate>
                 <EmptyNotice title="No network anomalies stored">
                   Network alerts come from flows scored through the API (<span className="font-mono">POST /api/v1/analyze/network</span>).
-                  See the README for generating labelled demo flows.
+                  See the README for generating sample flows.
                 </EmptyNotice>
               </Plate>
               <ModelPanel />

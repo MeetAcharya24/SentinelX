@@ -9,7 +9,6 @@ import { ApiError, toApiError } from "@/lib/api/client";
 /** Uploads a CSV/JSON security log for analysis. Nothing is analysed until the operator submits. */
 export function LogUpload({ onAnalyzed }: { onAnalyzed: () => void }) {
   const input = useRef<HTMLInputElement>(null);
-  const [demo, setDemo] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
@@ -23,7 +22,7 @@ export function LogUpload({ onAnalyzed }: { onAnalyzed: () => void }) {
     setPending(true);
     setMessage(null);
     try {
-      const result = await analyzeLogFile(file, demo);
+      const result = await analyzeLogFile(file);
       const added = result.alerts.length - result.duplicates;
       setMessage({
         tone: "ok",
@@ -51,10 +50,6 @@ export function LogUpload({ onAnalyzed }: { onAnalyzed: () => void }) {
         aria-label="Security log file"
         className="max-w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border file:border-input file:bg-card file:px-3 file:py-1.5 file:text-sm file:text-foreground"
       />
-      <label className="flex items-center gap-2 text-sm text-muted-foreground">
-        <input type="checkbox" checked={demo} onChange={(e) => setDemo(e.target.checked)} />
-        Label as demo data
-      </label>
       <Button type="submit" size="sm" disabled={pending}>
         {pending ? "Analysing…" : "Analyse log"}
       </Button>

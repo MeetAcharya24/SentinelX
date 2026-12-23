@@ -7,7 +7,7 @@ import { hasApiEverAnswered, subscribeApiAwake } from "@/lib/api/api-awake";
 import { useApiHealth } from "@/lib/api/use-api-health";
 
 const WAKING_MESSAGE =
-  "Waking up the demo API — free-tier hosting pauses when idle, this can take up to a minute";
+  "Waking up the API — free-tier hosting pauses when idle, this can take up to a minute";
 
 /**
  * How long the chip holds back before it may render. On a warm load the first reply lands in

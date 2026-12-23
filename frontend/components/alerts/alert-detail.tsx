@@ -29,11 +29,6 @@ export function AlertDetail({ alert, onUpdated }: { alert: Alert; onUpdated: (al
           <span className="font-mono text-xs text-muted-foreground">{alertRef(alert.id)}</span>
           <SeverityTag severity={alert.severity} />
           <StatusTag status={alert.status} />
-          {alert.demo && (
-            <span className="rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground">
-              Demo data
-            </span>
-          )}
         </div>
       </Reveal>
 

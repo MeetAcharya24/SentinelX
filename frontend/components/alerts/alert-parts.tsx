@@ -95,7 +95,7 @@ export function Facts({ alert }: { alert: Alert }) {
     ["Asset", alert.asset ?? "Not reported"],
     ["Confidence", `${alert.confidence}%`],
     ["Detected", formatDateTime(alert.created_at)],
-    ["Uploaded by", alert.created_by ?? "Seeded demo data"],
+    ["Uploaded by", alert.created_by ?? "Preloaded with the workspace"],
   ];
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-sm">

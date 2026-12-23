@@ -64,7 +64,6 @@ export function SettingsView() {
         <Plate title="About" id="about">
           <dl className="space-y-2.5">
             <Row label="Web app">v{pkg.version}</Row>
-            <Row label="Data">Synthetic demo data</Row>
           </dl>
           <a
             href={REPO_URL}

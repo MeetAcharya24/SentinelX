@@ -178,7 +178,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         </Link>
       </p>
       <p className="text-xs text-muted-foreground">
-        This is a public demo with synthetic data. Use a password you use nowhere else.
+        Use a password you use nowhere else.
       </p>
     </div>
   );

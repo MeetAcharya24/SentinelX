@@ -33,6 +33,6 @@ export function classifyEmail(text: string, contentType: string): Promise<Phishi
 }
 
 /** Stores an alert when the email looks like phishing; a clean email stores nothing. */
-export function analyzeEmail(text: string, contentType: string, demo: boolean): Promise<EmailAnalysis> {
-  return apiPostRaw(`/api/v1/analyze/phishing?demo=${demo}`, text, contentType);
+export function analyzeEmail(text: string, contentType: string): Promise<EmailAnalysis> {
+  return apiPostRaw("/api/v1/analyze/phishing", text, contentType);
 }

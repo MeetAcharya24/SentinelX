@@ -47,7 +47,7 @@ export type Alert = {
   evidence: Evidence[];
   status: AlertStatus;
   demo: boolean;
-  /** Who uploaded the input behind this alert; null for the seeded demo data. */
+  /** Who uploaded the input behind this alert; null for the alerts preloaded with the workspace. */
   created_by: string | null;
   notes: AlertNote[];
   /** Every status the alert has had, oldest first, including the opening `open`. */
@@ -96,10 +96,10 @@ export function updateAlert(
   return apiPatch<Alert>(`/api/v1/alerts/${id}`, change);
 }
 
-export function analyzeLogFile(file: File, demo: boolean): Promise<{ analyzed: number; alerts: Alert[]; duplicates: number }> {
+export function analyzeLogFile(file: File): Promise<{ analyzed: number; alerts: Alert[]; duplicates: number }> {
   const isJson = file.name.toLowerCase().endsWith(".json");
   return apiPostRaw(
-    `/api/v1/analyze/logs?demo=${demo}`,
+    "/api/v1/analyze/logs",
     file,
     isJson ? "application/json" : "text/csv",
   );

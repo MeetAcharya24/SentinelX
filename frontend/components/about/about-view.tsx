@@ -62,10 +62,10 @@ export function AboutView() {
         <Reveal delay={staggerDelay(1)}>
           <Plate title="About the data you see" id="data">
             <p className="text-sm text-muted-foreground">
-              This public demo runs on <strong className="text-foreground">synthetic data only</strong>: a sample log
-              and generated network flows. Nothing here is real activity. The demo API sleeps when idle, so the first
-              visit can take up to a minute to wake it. What you add is stored in a database and persists across restarts;
-              it is still demo data, and nothing resets it automatically.
+              The workspace starts with example alerts generated from sample data (a sample log, sample emails and
+              generated network flows), so there is something to explore on a first visit; they are not real activity.
+              What you add is stored in a database and persists across restarts. The API sleeps when idle, so the first
+              visit can take up to a minute to wake it.
             </p>
           </Plate>
         </Reveal>

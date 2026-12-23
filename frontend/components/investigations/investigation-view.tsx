@@ -99,7 +99,6 @@ export function InvestigationView({ id }: { id: number }) {
           </div>
           <p className="text-sm text-muted-foreground">
             {alert.title} · {CATEGORY_LABELS[alert.category]}
-            {alert.demo && " · Demo data"}
           </p>
         </div>
         <StatusActions alert={alert} onUpdated={setOverride} />

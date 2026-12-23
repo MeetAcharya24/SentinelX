@@ -56,7 +56,6 @@ export type DashboardData = {
   falsePositives: number;
   queue: Alert[];
   affected: number;
-  hasDemo: boolean;
   loadedAt: number;
 };
 
@@ -79,7 +78,6 @@ export async function loadDashboard(range: RangeId, signal: AbortSignal): Promis
     falsePositives: falsePositives.total,
     queue: queue.alerts,
     affected: distinctAffected(open.alerts),
-    hasDemo: recent.alerts.some((alert) => alert.demo),
     loadedAt,
   };
 }

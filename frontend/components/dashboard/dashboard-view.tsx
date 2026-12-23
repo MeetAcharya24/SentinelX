@@ -138,11 +138,6 @@ export function DashboardView() {
             </Plate>
           ) : (
             <div className="space-y-4">
-              {data.hasDemo && (
-                <p role="note" className="rounded-md border border-border bg-secondary/60 px-3 py-2 text-sm">
-                  Some of these alerts come from labelled demo input, not real activity.
-                </p>
-              )}
               <Stats data={data} />
               <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
                 <Plate title="Alert activity" id="activity">

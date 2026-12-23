@@ -15,8 +15,7 @@ export function FirstVisitCard() {
       <div className="space-y-1">
         <h2 className="text-[0.9375rem] font-semibold">New here?</h2>
         <p className="text-sm text-muted-foreground">
-          SentinelX is a defensive security demo: it turns logs and network flows into prioritised alerts you can
-          investigate. Everything below is synthetic demo data.{" "}
+          SentinelX turns security logs, emails and network flows into prioritised alerts you can investigate.{" "}
           <Link href="/about" onClick={dismissIntro} className="font-medium text-accent hover:underline">
             Read the 1-minute overview
           </Link>
