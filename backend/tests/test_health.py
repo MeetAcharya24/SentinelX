@@ -17,6 +17,13 @@ def test_health_reports_ok_in_success_envelope(client: TestClient) -> None:
     assert body["data"]["environment"] == "test"
 
 
+def test_health_answers_head_for_uptime_monitors(client: TestClient) -> None:
+    response = client.head("/health")
+
+    assert response.status_code == 200
+    assert response.content == b""
+
+
 def test_health_reports_deterministic_analyst_when_no_key_configured(client: TestClient) -> None:
     data = client.get("/health").json()["data"]
 

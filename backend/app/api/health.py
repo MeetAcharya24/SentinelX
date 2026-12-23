@@ -25,7 +25,8 @@ class HealthStatus(BaseModel):
     threatfox_configured: bool
 
 
-@router.get("/health")
+# HEAD too: free uptime monitors (UptimeRobot) probe with HEAD and treat 405 as down.
+@router.api_route("/health", methods=["GET", "HEAD"])
 def health(settings: Annotated[Settings, Depends(get_settings)]) -> Envelope[HealthStatus]:
     analyst = (
         AnalystStatus(mode="llm", provider=settings.llm_provider)

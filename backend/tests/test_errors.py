@@ -88,4 +88,4 @@ def test_http_error_keeps_its_headers(client: TestClient) -> None:
 
     assert response.status_code == 405
     assert response.json()["error"]["code"] == "http_405"
-    assert response.headers["allow"] == "GET"
+    assert response.headers["allow"] == "GET, HEAD"
