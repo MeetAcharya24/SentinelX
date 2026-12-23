@@ -311,6 +311,7 @@ PROTECTED = [
     ),
     ("PATCH", "/api/v1/alerts/1", {"json": {"note": "n"}}),
     ("POST", "/api/v1/alerts/1/analysis/refresh", {}),
+    ("POST", "/api/v1/analyst/chat", {"json": {"question": "What is open?"}}),
 ]
 
 # Routes that stay open to visitors: stateless, nothing stored, and rate limited. Each is a

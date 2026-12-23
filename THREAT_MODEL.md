@@ -12,7 +12,7 @@ SentinelX is a single-instance defensive analysis tool: one FastAPI process, one
 
 ### 1. Accounts, sessions and the write gate
 **What it is.** `app/auth/` and `app/api/auth.py`. `POST /api/v1/auth/{signup,login,logout}` and `GET /api/v1/auth/me`. The shared `DEMO_WRITE_TOKEN` is gone (code, settings, docs, web client); these routes now need a valid session, else `401 not_authenticated`:
-`POST /api/v1/analyze/{network,logs,phishing}`, `PATCH /api/v1/alerts/{id}`, `POST /api/v1/alerts/{id}/analysis/refresh`.
+`POST /api/v1/analyze/{network,logs,phishing}`, `PATCH /api/v1/alerts/{id}`, `POST /api/v1/alerts/{id}/analysis/refresh`, `POST /api/v1/analyst/chat` (added 2026-12-23; also capped at 30 questions per account an hour, and it shares the hosted analyst's per-process call budget).
 A test reads the generated API description and fails if any POST/PUT/PATCH/DELETE route is neither protected nor on the recorded list of deliberately open ones, so a new mutating route cannot be added ungated by accident.
 
 **Password storage.** bcrypt (the `bcrypt` library directly), cost factor 12, a fresh random salt per hash; the hash is the only thing stored and the password is never logged or returned. Passwords must be 10 to 72 bytes: longer ones are refused rather than silently truncated (bcrypt ignores everything after byte 72). A login naming an unknown email still spends one hash verification, and unknown email and wrong password give the same status and message, so response time and wording do not reveal which emails are registered. A malformed stored hash reads as "wrong password", not an error.

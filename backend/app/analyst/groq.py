@@ -112,23 +112,22 @@ class GroqAnalyst:
         self.id = f"groq:{model}:v1"
         self._transport = transport
 
-    def generate(self, view: AlertView) -> AnalysisContent:
+    def complete_json(
+        self, system_prompt: str, user_content: str, schema_name: str, schema: dict[str, object]
+    ) -> str:
+        """One chat completion constrained to `schema`; returns the message's JSON text."""
         payload = {
             "model": self.model,
             "temperature": 0.2,
             "max_completion_tokens": MAX_COMPLETION_TOKENS,
             "reasoning_effort": "low",
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": "Explain this alert. Alert data (JSON):\n"
-                    + json.dumps(view.for_prompt(), ensure_ascii=False),
-                },
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_content},
             ],
             "response_format": {
                 "type": "json_schema",
-                "json_schema": {"name": "alert_analysis", "strict": True, "schema": SCHEMA},
+                "json_schema": {"name": schema_name, "strict": True, "schema": schema},
             },
         }
         headers = {
@@ -138,7 +137,22 @@ class GroqAnalyst:
         }
         raw = self._transport(GROQ_URL, headers, json.dumps(payload).encode("utf-8"))
         try:
-            message = json.loads(raw)["choices"][0]["message"]
-            return AnalysisContent.model_validate_json(message["content"])
-        except (ValueError, KeyError, IndexError, TypeError, ValidationError) as error:
+            content = json.loads(raw)["choices"][0]["message"]["content"]
+        except (ValueError, KeyError, IndexError, TypeError) as error:
+            raise ProviderError("the provider's answer was not the requested JSON") from error
+        if not isinstance(content, str):
+            raise ProviderError("the provider's answer was not the requested JSON")
+        return content
+
+    def generate(self, view: AlertView) -> AnalysisContent:
+        content = self.complete_json(
+            SYSTEM_PROMPT,
+            "Explain this alert. Alert data (JSON):\n"
+            + json.dumps(view.for_prompt(), ensure_ascii=False),
+            "alert_analysis",
+            SCHEMA,
+        )
+        try:
+            return AnalysisContent.model_validate_json(content)
+        except (ValueError, ValidationError) as error:
             raise ProviderError("the provider's answer was not the requested JSON") from error

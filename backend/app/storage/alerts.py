@@ -493,6 +493,15 @@ class AlertStore:
                 )
             return self._load(connection, alert_id)
 
+    def status_counts(self) -> list[tuple[str, str, str, int]]:
+        """(severity, status, category, count) for every combination present, in one query."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT severity, status, category, COUNT(*) AS n FROM alerts"
+                " GROUP BY severity, status, category"
+            ).fetchall()
+        return [(row["severity"], row["status"], row["category"], row["n"]) for row in rows]
+
     def query(self, criteria: AlertFilter) -> tuple[list[StoredAlert], int]:
         """One page of matching alerts and the total number matching."""
         where, params = _where(criteria)

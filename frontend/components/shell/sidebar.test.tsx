@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Sidebar } from "@/components/shell/sidebar";
@@ -20,16 +20,8 @@ describe("Sidebar", () => {
     expect(screen.queryByText(/coming soon/i)).toBeNull();
   });
 
-  it("explains an entry without a page on click, not only on hover, and toggles it away", () => {
+  it("links the AI Security Analyst to its page", () => {
     render(<Sidebar />);
-    const analyst = screen.getByRole("button", { name: /ai security analyst/i });
-    expect(analyst.getAttribute("aria-expanded")).toBe("false");
-
-    fireEvent.click(analyst);
-    expect(screen.getByRole("status").textContent).toMatch(/AI Analyst tab/);
-    expect(analyst.getAttribute("aria-expanded")).toBe("true");
-
-    fireEvent.click(analyst);
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("link", { name: /ai security analyst/i }).getAttribute("href")).toBe("/analyst");
   });
 });

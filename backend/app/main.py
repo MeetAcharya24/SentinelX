@@ -62,6 +62,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if settings.uploads_per_user_per_hour > 0
         else None
     )
+    app.state.chat_limiter = (
+        WindowLimiter(settings.analyst_chat_per_user_per_hour, 3600)
+        if settings.analyst_chat_per_user_per_hour > 0
+        else None
+    )
 
     # Added first, so it sits closest to the routes and refuses before any parsing.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)

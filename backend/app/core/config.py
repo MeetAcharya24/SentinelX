@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     bcrypt_rounds: int = Field(default=12, ge=4, le=15)
     # Log, email and flow uploads one signed-in user may make per hour; 0 turns the cap off.
     uploads_per_user_per_hour: int = Field(default=20, ge=0)
+    # Questions to the workspace analyst per account per hour (0 turns the cap off).
+    analyst_chat_per_user_per_hour: int = Field(default=30, ge=0)
     # Wrong passwords tolerated per (address, email) before logins pause for 15 minutes.
     login_failures_before_pause: int = Field(default=5, ge=1)
 

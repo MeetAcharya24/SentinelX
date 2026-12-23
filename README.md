@@ -406,6 +406,7 @@ a logged-in account:
 - `POST /api/v1/analyze/network`, `/analyze/logs`, `/analyze/phishing`
 - `PATCH /api/v1/alerts/{id}`
 - `POST /api/v1/alerts/{id}/analysis/refresh`
+- `POST /api/v1/analyst/chat` (questions about the whole workspace, 30 per account an hour)
 
 Without a session they answer `401` with the code `not_authenticated`. Accounts are
 self-serve: `POST /api/v1/auth/signup` and `/auth/login` (JSON `email` and `password`;
@@ -448,8 +449,9 @@ see "a signed-in user". The workspace is shared: any account can act on any aler
 With the API running and some alerts stored, `npm run dev` in `frontend/` serves
 the dashboard (`/`), alert triage (`/alerts`, which also uploads a log file for
 analysis), investigations (`/investigations`, `/investigations/<id>`) and network
-analysis (`/network`). Every figure comes from stored alerts or the model
-endpoint `GET /api/v1/network/model`. Pages that need data the product does not
+analysis (`/network`), reports (`/reports`, printable to PDF) and the workspace
+analyst (`/analyst`). Every figure comes from stored alerts or the model
+endpoints `GET /api/v1/network/model` and `GET /api/v1/phishing/model`. Pages that need data the product does not
 keep yet (a geographic map, traffic volume, protocol mix) say so instead of
 showing placeholders. Motion respects the operating system's reduced-motion
 setting.

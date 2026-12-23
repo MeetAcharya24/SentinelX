@@ -38,6 +38,9 @@ from app.analyst.grounding import (
     build_view,
     validate_content,
 )
+from app.analyst.posture import ChatContent, PostureSnapshot, validate_chat
+from app.analyst.posture_builtin import builtin_answer
+from app.analyst.posture_llm import hosted_answer
 from app.core.config import Settings
 from app.core.db import get_pool
 from app.storage.alerts import StoredAlert
@@ -59,6 +62,22 @@ class AnalystReport(AnalysisContent):
     fallback_reason: str | None = None
     advisory: str = ADVISORY
     cached: bool = False
+
+
+CHAT_ADVISORY = (
+    "Advisory only: the analyst reads stored alerts and suggests checks; it never changes, "
+    "blocks or contacts anything."
+)
+
+
+class ChatReply(ChatContent):
+    mode: Literal["llm", "deterministic"]
+    provider: str
+    model: str | None
+    generated_at: datetime
+    fallback_reason: str | None = None
+    advisory: str = CHAT_ADVISORY
+    snapshot: PostureSnapshot
 
 
 class Provider(Protocol):
@@ -210,6 +229,61 @@ class AnalystService:
         content = self._builtin.generate(view)
         validate_content(content, view)  # the built-in text obeys the same rules
         return self._report(content, self._builtin, "deterministic", evidence_hash, reason)
+
+    def answer(
+        self, question: str, history: list[tuple[str, str]], snapshot: PostureSnapshot
+    ) -> ChatReply:
+        """A grounded answer about the whole workspace, from the hosted model when it is
+        configured, within budget and passes the checks, else from the built-in analyst."""
+        reason = None
+        if self._hosted is not None:
+            try:
+                if not (self._per_minute.has_room() and self._per_day.has_room()):
+                    raise RateLimitedError("the local call budget is spent")
+                self._per_minute.record()
+                self._per_day.record()
+                content = hosted_answer(self._hosted, question, history, snapshot)
+                validate_chat(content, snapshot)
+                return self._chat_reply(content, self._hosted, "llm", snapshot, None)
+            except RateLimitedError:
+                reason = "The hosted analyst is rate limited right now."
+            except ProviderError as error:
+                logger.warning("Hosted analyst failed: %s", error)
+                reason = "The hosted analyst could not be used."
+            except GroundingError as error:
+                logger.warning("Hosted analyst chat output rejected: %s", error)
+                reason = (
+                    "The hosted analyst's answer cited something not in your alerts, "
+                    "so it was discarded."
+                )
+            except Exception:
+                logger.exception("Hosted analyst failed unexpectedly")
+                reason = "The hosted analyst failed unexpectedly."
+        content = builtin_answer(question, snapshot)
+        validate_chat(content, snapshot)  # the built-in text obeys the same rules
+        return self._chat_reply(content, self._builtin, "deterministic", snapshot, reason)
+
+    def _chat_reply(
+        self,
+        content: ChatContent,
+        provider: Provider,
+        mode: Literal["llm", "deterministic"],
+        snapshot: PostureSnapshot,
+        fallback_reason: str | None,
+    ) -> ChatReply:
+        return ChatReply(
+            **content.model_dump(),
+            mode=mode,
+            provider=provider.id,
+            model=provider.model,
+            generated_at=self._now(),
+            fallback_reason=(
+                fallback_reason + " Showing the built-in answer instead."
+                if fallback_reason
+                else None
+            ),
+            snapshot=snapshot,
+        )
 
     def _from_hosted(
         self, provider: GroqAnalyst, view: AlertView, evidence_hash: str
