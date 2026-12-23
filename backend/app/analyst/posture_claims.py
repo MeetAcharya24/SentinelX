@@ -46,6 +46,8 @@ _TOP = re.compile(
 )
 _SECOND = re.compile(r"\b(?:next|second)[\s-](?:largest|biggest|most common)\b", re.I)
 _MAJORITY = re.compile(r"\bmajority\b", re.I)
+_ONLY = re.compile(r"\bonly\b", re.I)
+_THE_ONLY_ONE = re.compile(r"\bthe only\b(?:(?!\balerts\b).)*?\balert\b", re.I)
 _ALL = re.compile(r"\b(?:all|every|none of)\b", re.I)
 
 
@@ -101,6 +103,23 @@ def _check_comparative(text: str, cites: list[str], snapshot: "PostureSnapshot")
         return
 
 
+def _check_only(text: str, cites: list[str], snapshot: "PostureSnapshot") -> None:
+    """ "Only" about a severity or category rests on that group's count, never on one listed
+    alert; "the only <group> alert" also needs that count to be exactly 1."""
+    match = _ONLY.search(text)
+    if not match:
+        return
+    group = _nearest_group(text, match.start())
+    if group is None:
+        return
+    dimension, name = group
+    key = _key(bool(STATUS_WORDS["open"].search(text)), dimension, name)
+    if key not in cites:
+        raise GroundingError(f"'only' about {name} does not cite {key}")
+    if _THE_ONLY_ONE.search(text) and snapshot.metrics.get(key) != 1:
+        raise GroundingError(f"'the only' {name} alert, but {key} is {snapshot.metrics.get(key)}")
+
+
 def _check_whole_group(text: str, snapshot: "PostureSnapshot") -> None:
     quantifier = _ALL.search(text)
     if not quantifier:
@@ -140,4 +159,5 @@ def check_claims(content: "ChatContent", snapshot: "PostureSnapshot") -> None:
     for item in content.answer:
         text = _plain(item.text)
         _check_comparative(text, item.cites, snapshot)
+        _check_only(text, item.cites, snapshot)
         _check_whole_group(text, snapshot)

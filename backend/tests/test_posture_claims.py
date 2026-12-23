@@ -164,3 +164,35 @@ def test_majority_means_more_than_half() -> None:
 def test_none_of_requires_a_zero_count() -> None:
     with pytest.raises(GroundingError):
         _check("None of the open alerts are phishing.", "metric:open_category:phishing")
+
+
+def test_the_only_claim_backed_by_one_listed_alert_is_rejected() -> None:
+    # Seen live four times, citing only the alert ("ALT-0030 · critical, open").
+    with pytest.raises(GroundingError, match="does not cite metric:open_severity:critical"):
+        _check(
+            "The only critical open alert is a phishing email (alert:30).",
+            "metric:open_category:phishing",
+        )
+
+
+def test_the_only_claim_citing_its_count_passes() -> None:
+    _check("The only critical open alert is a phishing email.", "metric:open_severity:critical")
+
+
+def test_the_only_claim_needs_a_count_of_one() -> None:
+    with pytest.raises(GroundingError, match="is 17"):
+        _check("The only high open alert is a phishing email.", "metric:open_severity:high")
+
+
+def test_only_with_a_number_needs_the_group_count_cited() -> None:
+    _check("Phishing has only 5 open alerts.", "metric:open_category:phishing")
+    with pytest.raises(GroundingError):
+        _check("Phishing has only 5 open alerts.", "metric:status:open")
+
+
+def test_the_prompt_forbids_citing_the_ranking_field() -> None:
+    from app.analyst.posture_llm import SYSTEM_PROMPT
+
+    assert 'Never cite a field name such as "rankings_highest_count_first"' in " ".join(
+        SYSTEM_PROMPT.split()
+    )

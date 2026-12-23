@@ -36,6 +36,11 @@ only when one metric counts exactly that combination; the only combinations coun
 by severity and open by category.
 - Every item in "answer" and "suggested_steps" must cite the keys it rests on, copied exactly: \
 a metric key (e.g. "metric:status:open") or an alert's "cite" value (e.g. "alert:12").
+- Only keys that start with "metric:" or "alert:" can be cited. Never cite a field name such as \
+"rankings_highest_count_first", "metrics" or a list name: when you use a ranking, cite the \
+metric key of each group you mention (e.g. "metric:open_severity:high").
+- "Only" about a severity or category ("the only critical open alert") must cite that group's \
+metric, and "the only ... alert" requires that metric to be 1.
 - When the question asks for something the snapshot does not contain (for example raw logs, \
 assets that never alerted, other organisations, trends over time, or anything about the outside \
 world), say so plainly in "not_in_data" instead of guessing. If nothing is missing, leave it empty.
