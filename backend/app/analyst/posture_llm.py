@@ -26,6 +26,14 @@ listed alerts; describe them only as examples ("among the listed open alerts, ..
 alerts by severity are "metric:open_severity:<severity>" and by category \
 "metric:open_category:<category>". There is no metric for confidence, so make no claim about \
 the confidence of open alerts in general.
+- "rankings_highest_count_first" gives every severity and category breakdown already sorted, \
+for open alerts and for all alerts. Words that rank groups ("largest", "biggest", "next \
+biggest", "dominated by", "most common", "most concerning category", "majority") must match \
+that order exactly and cite the ranked group's metric; never work out an order yourself. \
+"Majority" means more than half of the breakdown's total. A claim that all of one group is in \
+another ("all resolved alerts are high severity", "all medium alerts are open") is allowed \
+only when one metric counts exactly that combination; the only combinations counted are open \
+by severity and open by category.
 - Every item in "answer" and "suggested_steps" must cite the keys it rests on, copied exactly: \
 a metric key (e.g. "metric:status:open") or an alert's "cite" value (e.g. "alert:12").
 - When the question asks for something the snapshot does not contain (for example raw logs, \

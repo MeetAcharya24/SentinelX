@@ -22,6 +22,7 @@ from app.analyst.grounding import (
     GroundingError,
     _plain,
 )
+from app.analyst.posture_claims import check_claims
 from app.detection.alerts import AlertCategory, AlertSeverity
 from app.storage.alerts import AlertFilter, AlertStore, StoredAlert
 
@@ -90,10 +91,30 @@ class PostureSnapshot(BaseModel):
         parts = [f"{a.title}\n{a.source}\n{a.asset or ''}" for a in self.alerts]
         return "\n".join(parts).lower()
 
+    @property
+    def rankings(self) -> dict[str, list[tuple[str, int]]]:
+        """Counts per severity and per category, largest first (ties in a fixed order), for
+        open alerts and for all alerts: the only basis for "largest", "dominated by" and such."""
+
+        def ranked(prefix: str, names: tuple[str, ...]) -> list[tuple[str, int]]:
+            pairs = [(name, self.metrics.get(f"{prefix}{name}", 0)) for name in names]
+            return sorted(pairs, key=lambda pair: -pair[1])
+
+        return {
+            "open_severity": ranked("metric:open_severity:", SEVERITIES),
+            "open_category": ranked("metric:open_category:", CATEGORIES),
+            "severity": ranked("metric:severity:", SEVERITIES),
+            "category": ranked("metric:category:", CATEGORIES),
+        }
+
     def for_prompt(self) -> str:
         return json.dumps(
             {
                 "metrics": self.metrics,
+                "rankings_highest_count_first": {
+                    name: [f"{group} {count}" for group, count in pairs]
+                    for name, pairs in self.rankings.items()
+                },
                 "open_alerts_most_severe_first": [_prompt_alert(a) for a in self.open_by_priority],
                 "newest_high_or_critical_alerts": [_prompt_alert(a) for a in self.recent_high],
             },
@@ -183,6 +204,7 @@ def validate_chat(content: ChatContent, snapshot: PostureSnapshot) -> None:
             raise GroundingError(
                 f"answer {index} generalises ({match.group(0)!r}) from listed alerts only"
             )
+    check_claims(content, snapshot)
     corpus = snapshot.corpus
     texts = [
         *(item.text for item in content.answer),
