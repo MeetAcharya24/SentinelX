@@ -8,6 +8,7 @@ the posture overview plus a plain statement that the question itself is not answ
 import re
 
 from app.analyst.posture import (
+    CATEGORIES,
     SEVERITIES,
     AlertBrief,
     ChatContent,
@@ -75,6 +76,17 @@ def _open(s: PostureSnapshot) -> list[Statement]:
             cites=["metric:status:open", *(f"metric:open_severity:{k}" for k in present)],
         )
     ]
+    categories = [k for k in CATEGORIES if m[f"metric:open_category:{k}"]]
+    lines.append(
+        Statement(
+            text="Open by type: "
+            + ", ".join(
+                f"{m[f'metric:open_category:{k}']} {k.replace('_', ' ')}" for k in categories
+            )
+            + ".",
+            cites=[f"metric:open_category:{k}" for k in categories],
+        )
+    )
     high = [a for a in s.open_by_priority if a.severity in ("critical", "high")][:4]
     lines += [Statement(text=f"Open: {_describe(a)}.", cites=[a.cite]) for a in high]
     return lines

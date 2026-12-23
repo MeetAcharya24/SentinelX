@@ -271,3 +271,62 @@ def test_each_account_has_an_hourly_question_cap(seeded, make_settings: MakeSett
     ]
 
     assert codes == [200, 200, 429]
+
+
+def test_snapshot_counts_open_alerts_by_category(seeded) -> None:
+    _, store, _ = seeded
+
+    m = build_snapshot(store).metrics
+
+    assert m["metric:open_category:brute_force"] == 2  # the third is resolved
+    assert m["metric:open_category:phishing"] == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "All open alerts have high confidence (80%-100%).",
+        "Most open alerts are brute force.",
+        "Every open alert came from one source.",
+        "None of the open alerts is phishing.",
+    ],
+)
+def test_a_whole_set_claim_backed_only_by_listed_alerts_is_rejected(seeded, text: str) -> None:
+    _, store, ids = seeded
+    snapshot = build_snapshot(store)
+    content = ChatContent(
+        answer=[_statement(text, f"alert:{ids[0]}", f"alert:{ids[1]}")],
+        not_in_data=[],
+        suggested_steps=[],
+    )
+
+    with pytest.raises(GroundingError, match="generalises"):
+        validate_chat(content, snapshot)
+
+
+def test_a_whole_set_claim_citing_an_aggregate_passes(seeded) -> None:
+    _, store, ids = seeded
+    snapshot = build_snapshot(store)
+    content = ChatContent(
+        answer=[
+            _statement("All 2 open alerts are brute force.", "metric:open_category:brute_force"),
+            _statement("The most severe open alert is ALT-1.", f"alert:{ids[0]}"),
+            _statement("The most recent high alert is listed.", f"alert:{ids[1]}"),
+        ],
+        not_in_data=[],
+        suggested_steps=[],
+    )
+
+    validate_chat(content, snapshot)
+
+
+def test_builtin_open_summary_includes_open_counts_by_category(seeded) -> None:
+    _, store, _ = seeded
+    snapshot = build_snapshot(store)
+
+    content = builtin_answer("What's open right now?", snapshot)
+
+    validate_chat(content, snapshot)
+    by_type = next(item for item in content.answer if item.text.startswith("Open by type"))
+    assert by_type.text == "Open by type: 2 brute force."
+    assert by_type.cites == ["metric:open_category:brute_force"]

@@ -140,5 +140,6 @@ describe("metricLabel", () => {
     expect(metricLabel("metric:total")).toBe("All alerts");
     expect(metricLabel("metric:status:false_positive")).toBe("False positive alerts");
     expect(metricLabel("metric:category:brute_force")).toBe("Brute force alerts");
+    expect(metricLabel("metric:open_category:network_anomaly")).toBe("Network anomaly open alerts");
   });
 });

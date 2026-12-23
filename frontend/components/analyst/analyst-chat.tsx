@@ -25,6 +25,7 @@ const SCOPE_LABEL: Record<string, string> = {
   total: "All alerts",
   severity: "alerts",
   open_severity: "open alerts",
+  open_category: "open alerts",
   status: "alerts",
   category: "alerts",
 };
@@ -34,7 +35,9 @@ export function metricLabel(cite: string): string {
   const [, scope, value] = cite.split(":");
   if (scope === "total") return SCOPE_LABEL.total;
   const name =
-    scope === "category" ? (CATEGORY_LABELS[value] ?? value) : (value ?? "").replace("_", " ");
+    scope === "category" || scope === "open_category"
+      ? (CATEGORY_LABELS[value] ?? value)
+      : (value ?? "").replace("_", " ");
   const label = `${name} ${SCOPE_LABEL[scope] ?? scope}`;
   return label.charAt(0).toUpperCase() + label.slice(1);
 }

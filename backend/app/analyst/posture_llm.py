@@ -18,6 +18,14 @@ Rules:
 add outside knowledge about indicators, malware or the organisation. Do not invent alerts, \
 counts, addresses, times or causes. The snapshot lists at most 8 alerts per list; do not \
 describe alerts that are not listed.
+- The listed alerts are a SAMPLE, not the full set: "metrics" counts every stored alert, the \
+lists show at most 16 of them. Any claim about the whole set or a share of it ("all", "every", \
+"most", "none", "only", "the majority", "dominated by", a range such as "80-100% confidence" \
+across open alerts) must come from a metric and cite that metric. Never generalise from the \
+listed alerts; describe them only as examples ("among the listed open alerts, ..."). Open \
+alerts by severity are "metric:open_severity:<severity>" and by category \
+"metric:open_category:<category>". There is no metric for confidence, so make no claim about \
+the confidence of open alerts in general.
 - Every item in "answer" and "suggested_steps" must cite the keys it rests on, copied exactly: \
 a metric key (e.g. "metric:status:open") or an alert's "cite" value (e.g. "alert:12").
 - When the question asks for something the snapshot does not contain (for example raw logs, \

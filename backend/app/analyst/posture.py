@@ -9,6 +9,7 @@ action was taken. The answer is advice to a person; nothing here changes an aler
 """
 
 import json
+import re
 from datetime import datetime
 from typing import Annotated
 
@@ -128,6 +129,7 @@ def build_snapshot(store: AlertStore) -> PostureSnapshot:
         metrics[f"metric:status:{name}"] = 0
     for name in CATEGORIES:
         metrics[f"metric:category:{name}"] = 0
+        metrics[f"metric:open_category:{name}"] = 0
     for severity, status, category, count in store.status_counts():
         metrics["metric:total"] += count
         metrics[f"metric:severity:{severity}"] = (
@@ -138,8 +140,8 @@ def build_snapshot(store: AlertStore) -> PostureSnapshot:
             metrics.get(f"metric:category:{category}", 0) + count
         )
         if status == "open":
-            key = f"metric:open_severity:{severity}"
-            metrics[key] = metrics.get(key, 0) + count
+            for key in (f"metric:open_severity:{severity}", f"metric:open_category:{category}"):
+                metrics[key] = metrics.get(key, 0) + count
     recent, _ = store.query(
         AlertFilter(severities=(AlertSeverity.CRITICAL, AlertSeverity.HIGH), limit=LISTED_ALERTS)
     )
@@ -153,14 +155,34 @@ def build_snapshot(store: AlertStore) -> PostureSnapshot:
     )
 
 
+# "All", "every", "none", "most" (but not "most severe" or "most recent") and the like make a
+# claim about the whole set, which only an aggregate count can back: the listed alerts are a
+# sample of at most 16.
+_WHOLE_SET = re.compile(
+    r"\b(?:all|every|none|no other|majority|entire|always)\b"
+    r"|\bmost\b(?!\s+(?:severe|recent|recently|urgent|important|critical|pressing))",
+    re.I,
+)
+
+
 def validate_chat(content: ChatContent, snapshot: PostureSnapshot) -> None:
-    """Raises GroundingError unless every statement is cited, traceable and advisory."""
+    """Raises GroundingError unless every statement is cited, traceable and advisory.
+
+    An answer item that generalises over the whole set ("all open alerts ...") must cite at
+    least one aggregate metric; citing only listed alerts is generalising from a sample. This
+    is a partial check: it cannot tell whether the metric cited actually supports the claim."""
     valid = snapshot.valid_cites
     for label, items in (("answer", content.answer), ("step", content.suggested_steps)):
         for index, item in enumerate(items, start=1):
             unknown = [cite for cite in item.cites if cite not in valid]
             if unknown:
                 raise GroundingError(f"{label} {index} cites something not in the data: {unknown}")
+    for index, item in enumerate(content.answer, start=1):
+        match = _WHOLE_SET.search(_plain(item.text))
+        if match and not any(cite.startswith("metric:") for cite in item.cites):
+            raise GroundingError(
+                f"answer {index} generalises ({match.group(0)!r}) from listed alerts only"
+            )
     corpus = snapshot.corpus
     texts = [
         *(item.text for item in content.answer),
