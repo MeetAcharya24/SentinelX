@@ -1,11 +1,13 @@
 "use client";
 
+import { LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Plate } from "@/components/ui/plate";
+import { hasApiEverAnswered, isWakeError } from "@/lib/api/api-awake";
 import { ApiError, toApiError } from "@/lib/api/client";
 import { passwordProblem, safeNext } from "@/lib/auth/api";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -31,6 +33,19 @@ const COPY = {
   },
 } as const;
 
+/**
+ * A request that has not been answered after this long, before the API has answered anything
+ * this session, is almost certainly waiting on a cold start (the host holds it open meanwhile).
+ */
+export const SLOW_FIRST_REPLY_MS = 2_000;
+
+export const WAKING_TEXT =
+  "Waking up the API — free hosting pauses when idle, so the first request can take up to a minute.";
+export const WAKE_FAILED_TEXT =
+  "The SentinelX API did not wake up in time. It can take a minute after a quiet spell; please try again.";
+
+type Failure = { text: string; retryable: boolean };
+
 /** The first field-level problem the API reported, if it sent any. */
 function failureText(error: ApiError): string {
   const first = error.details?.[0];
@@ -45,29 +60,52 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [waking, setWaking] = useState(false);
+  const [error, setError] = useState<Failure | null>(null);
+  const slowTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => () => clearTimeout(slowTimer.current), []);
 
   // Someone who is already logged in has no use for this page.
   useEffect(() => {
     if (auth.status === "authenticated") router.replace(next);
   }, [auth.status, next, router]);
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
+  async function send() {
     const problem = mode === "signup" ? passwordProblem(password) : null;
     if (problem) {
-      setError(problem);
+      setError({ text: problem, retryable: false });
       return;
     }
     setPending(true);
     setError(null);
+    setWaking(false);
+    slowTimer.current = setTimeout(() => {
+      if (!hasApiEverAnswered()) setWaking(true);
+    }, SLOW_FIRST_REPLY_MS);
+    const options = { onWaking: () => setWaking(true) };
     try {
-      await (mode === "signup" ? auth.signup(email, password) : auth.login(email, password));
+      await (mode === "signup"
+        ? auth.signup(email, password, options)
+        : auth.login(email, password, options));
       router.replace(next);
     } catch (failure) {
-      setError(failureText(toApiError(failure)));
+      const apiError = toApiError(failure);
+      setError(
+        isWakeError(apiError)
+          ? { text: WAKE_FAILED_TEXT, retryable: true }
+          : { text: failureText(apiError), retryable: false },
+      );
       setPending(false);
+    } finally {
+      clearTimeout(slowTimer.current);
+      setWaking(false);
     }
+  }
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    void send();
   }
 
   return (
@@ -113,10 +151,21 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           <Button type="submit" disabled={pending || !email || !password}>
             {pending ? copy.pending : copy.submit}
           </Button>
-          {error && (
-            <p role="alert" className="text-sm text-sev-critical">
-              {error}
+          {pending && waking && (
+            <p role="status" className="flex items-start gap-2 text-sm text-muted-foreground">
+              <LoaderCircle aria-hidden className="mt-0.5 size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+              {WAKING_TEXT}
             </p>
+          )}
+          {error && (
+            <div role="alert" className="space-y-2">
+              <p className="text-sm text-sev-critical">{error.text}</p>
+              {error.retryable && (
+                <Button type="button" variant="outline" size="sm" onClick={() => void send()}>
+                  Try again
+                </Button>
+              )}
+            </div>
           )}
         </form>
       </Plate>

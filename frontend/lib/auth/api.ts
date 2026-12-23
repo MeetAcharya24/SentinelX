@@ -1,4 +1,5 @@
 import { apiGet, apiPostJson } from "@/lib/api/client";
+import { WAKE_REQUEST_TIMEOUT_MS } from "@/lib/api/wake-retry";
 
 export type User = { id: number; email: string; created_at: string };
 
@@ -11,12 +12,16 @@ export function getMe(signal?: AbortSignal): Promise<User | null> {
   return apiGet<User | null>("/api/v1/auth/me", signal);
 }
 
+// Login and signup are often the first thing a visitor does, so they may be the request that
+// wakes a sleeping free-tier API: each attempt is allowed a whole cold start.
+const AUTH_OPTIONS = { timeoutMs: WAKE_REQUEST_TIMEOUT_MS };
+
 export function signup(email: string, password: string): Promise<User> {
-  return apiPostJson<User>("/api/v1/auth/signup", { email, password });
+  return apiPostJson<User>("/api/v1/auth/signup", { email, password }, AUTH_OPTIONS);
 }
 
 export function login(email: string, password: string): Promise<User> {
-  return apiPostJson<User>("/api/v1/auth/login", { email, password });
+  return apiPostJson<User>("/api/v1/auth/login", { email, password }, AUTH_OPTIONS);
 }
 
 export function logout(): Promise<{ logged_out: boolean }> {

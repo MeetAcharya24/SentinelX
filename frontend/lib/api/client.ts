@@ -50,11 +50,19 @@ export function toApiError(error: unknown): ApiError {
   return new ApiError("unknown_error", "Something went wrong.");
 }
 
-async function request<T>(path: string, init: RequestInit): Promise<T> {
+type RequestOptions = RequestInit & {
+  /** Give up after this long and report a network error (fetch itself never times out). */
+  timeoutMs?: number;
+};
+
+async function request<T>(path: string, { timeoutMs, ...init }: RequestOptions): Promise<T> {
+  const timeout = timeoutMs === undefined ? null : new AbortController();
+  const timer = timeout ? setTimeout(() => timeout.abort(), timeoutMs) : undefined;
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...init,
+      signal: timeout ? timeout.signal : init.signal,
       // The session lives in an httpOnly cookie the page cannot read; `include` is what makes
       // the browser send it to the API's origin (and accept the one login sets).
       credentials: "include",
@@ -64,8 +72,12 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
     if (init.signal?.aborted) throw error;
     throw new ApiError(
       "network_error",
-      "Cannot reach the SentinelX API. Check that the backend is running.",
+      timeout?.signal.aborted
+        ? "The SentinelX API took too long to answer."
+        : "Cannot reach the SentinelX API. Check that the backend is running.",
     );
+  } finally {
+    clearTimeout(timer);
   }
 
   const body: unknown = await response.json().catch(() => null);
@@ -97,8 +109,13 @@ export function apiPost<T>(path: string): Promise<T> {
 }
 
 /** POSTs a JSON body (for example login credentials) and unwraps the envelope. */
-export function apiPostJson<T>(path: string, body: unknown): Promise<T> {
+export function apiPostJson<T>(
+  path: string,
+  body: unknown,
+  options: { timeoutMs?: number } = {},
+): Promise<T> {
   return request<T>(path, {
+    ...options,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
