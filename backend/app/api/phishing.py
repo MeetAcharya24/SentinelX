@@ -131,6 +131,20 @@ def served_model(
     return served
 
 
+class PhishingModelSummary(BaseModel):
+    model: PhishingModelInfo
+    threshold: float
+
+
+@router.get("/model")
+def model_summary(
+    request: Request, settings: Annotated[Settings, Depends(get_settings)]
+) -> Envelope[PhishingModelSummary]:
+    """Describes the served classifier and the metrics measured on held-out messages."""
+    _, info = served_model(request, settings)
+    return ok(PhishingModelSummary(model=info, threshold=DECISION_THRESHOLD))
+
+
 def _check_content_type(request: Request) -> None:
     media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if media_type not in _ACCEPTED_TYPES:

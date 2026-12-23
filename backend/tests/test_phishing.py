@@ -237,6 +237,27 @@ def test_classify_rejects_empty_email(phishing_client: TestClient) -> None:
     assert response.json()["error"]["code"] == "invalid_email"
 
 
+def test_model_summary_reports_held_out_metrics(phishing_client: TestClient) -> None:
+    response = phishing_client.get("/api/v1/phishing/model")
+
+    data = response.json()["data"]
+    assert response.status_code == 200
+    assert data["model"]["test_metrics"]["test_rows"] == 6
+    assert set(data["model"]["test_metrics"]) >= {"precision", "recall", "f1"}
+    assert 0 < data["threshold"] < 1
+
+
+def test_model_summary_is_503_without_a_trained_model(
+    make_settings: Callable[..., object], tmp_path: Path
+) -> None:
+    client = TestClient(create_app(make_settings(phishing_model_dir=tmp_path / "absent")))  # type: ignore[arg-type]
+
+    response = client.get("/api/v1/phishing/model")
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "model_unavailable"
+
+
 def test_classify_is_503_without_a_trained_model(
     make_settings: Callable[..., object], tmp_path: Path
 ) -> None:

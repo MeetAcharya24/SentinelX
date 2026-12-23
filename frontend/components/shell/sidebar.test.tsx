@@ -14,18 +14,22 @@ describe("Sidebar", () => {
     expect(screen.getByRole("link", { name: /assets & inventory/i }).getAttribute("href")).toBe("/assets");
   });
 
-  it("explains Reports on click, not only on hover, and toggles it away", () => {
+  it("links Reports to its page", () => {
     render(<Sidebar />);
-    expect(screen.queryByText(/will let you export incident summaries/i)).toBeNull();
+    expect(screen.getByRole("link", { name: /reports/i }).getAttribute("href")).toBe("/reports");
+    expect(screen.queryByText(/coming soon/i)).toBeNull();
+  });
 
-    const reports = screen.getByRole("button", { name: /reports/i });
-    expect(reports.getAttribute("aria-expanded")).toBe("false");
+  it("explains an entry without a page on click, not only on hover, and toggles it away", () => {
+    render(<Sidebar />);
+    const analyst = screen.getByRole("button", { name: /ai security analyst/i });
+    expect(analyst.getAttribute("aria-expanded")).toBe("false");
 
-    fireEvent.click(reports);
-    expect(screen.getByRole("status").textContent).toBe("Coming soon — will let you export incident summaries");
-    expect(reports.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(analyst);
+    expect(screen.getByRole("status").textContent).toMatch(/AI Analyst tab/);
+    expect(analyst.getAttribute("aria-expanded")).toBe("true");
 
-    fireEvent.click(reports);
+    fireEvent.click(analyst);
     expect(screen.queryByRole("status")).toBeNull();
   });
 });

@@ -25,7 +25,7 @@ const NAV: NavItem[] = [
   { label: "Investigations", href: "/investigations", icon: Search },
   { label: "Network Analysis", href: "/network", icon: Waypoints },
   { label: "Assets & Inventory", href: "/assets", icon: Server },
-  { label: "Reports", icon: FileText, note: "Coming soon — will let you export incident summaries" },
+  { label: "Reports", href: "/reports", icon: FileText },
   { label: "AI Security Analyst", icon: Sparkles, note: "Available inside each investigation, on its AI Analyst tab" },
 ];
 
@@ -69,7 +69,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const [openNote, setOpenNote] = useState<string | null>(null);
   return (
-    <aside className="relative border-b border-sidebar-border bg-sidebar/85 backdrop-blur md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:border-b-0 md:border-r">
+    <aside className="relative print:hidden border-b border-sidebar-border bg-sidebar/85 backdrop-blur md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:border-b-0 md:border-r">
       <div className="p-3 md:p-4">
         <Logo />
         <nav

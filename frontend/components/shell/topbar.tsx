@@ -32,7 +32,7 @@ export function Topbar() {
   }, []);
 
   return (
-    <header className="flex items-center justify-between gap-3 border-b border-sidebar-border bg-background/60 px-4 py-2.5 backdrop-blur md:px-6">
+    <header className="flex print:hidden items-center justify-between gap-3 border-b border-sidebar-border bg-background/60 px-4 py-2.5 backdrop-blur md:px-6">
       <div className="plate flex min-w-0 items-center gap-3 px-3 py-1.5 text-sm">
         <span className="shrink-0 font-medium">SOC Operations</span>
         {delayElapsed && !hasAnswered && (

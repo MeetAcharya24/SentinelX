@@ -286,3 +286,37 @@
 :root[data-motion="reduced"] .timeline-spine,
 :root[data-motion="reduced"] .skeleton { animation: none; }
 :root[data-motion="reduced"] .skeleton { background: var(--secondary); }
+
+/* Printing (the Reports page's "Save as PDF"): light paper colours, no shell or atmosphere. */
+@media print {
+  :root {
+    color-scheme: light;
+    --background: #ffffff;
+    --foreground: #111820;
+    --card: #ffffff;
+    --plate-raised: #ffffff;
+    --card-foreground: #111820;
+    --muted-foreground: #46525e;
+    --secondary: #eef1f4;
+    --border: #c9d1d9;
+    --accent: #0b6f8a;
+    --sev-critical: #a3171b;
+    --sev-critical-bg: #fde8e8;
+    --sev-high: #9a4a00;
+    --sev-high-bg: #fff0e0;
+    --sev-medium: #7a5d00;
+    --sev-medium-bg: #fff7d6;
+    --sev-low: #11683f;
+    --sev-low-bg: #e3f6ec;
+  }
+  .atmosphere {
+    display: none;
+  }
+  .plate {
+    box-shadow: none;
+    break-inside: avoid;
+  }
+  .plate::before {
+    display: none;
+  }
+}
